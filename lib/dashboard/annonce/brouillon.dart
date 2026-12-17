@@ -1,0 +1,301 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:trips/controller/espace_membre.dart';
+import 'package:trips/controller/formats.dart';
+import 'package:trips/controller/modeles.dart';
+import 'package:trips/papier/champs.dart';
+
+/// L'annonce en cours d'écriture. Le formulaire la remplit, le billet
+/// l'imprime.
+class Brouillon extends ChangeNotifier {
+  Brouillon() {
+    for (final field in [nom, plaque, prix]) {
+      field.addListener(notifyListeners);
+    }
+  }
+
+  /// Choisie à la place d'une voiture enregistrée.
+  static const louee = '__voiture_louee__';
+
+  static const surLeSite = 'Sur le site web';
+  static const comptant = 'Paiement comptant';
+
+  String villeDepart = '';
+  String? lieuDepart;
+  String villeArrivee = '';
+  String? lieuArrivee;
+  DateTime? date;
+  TimeOfDay? heure;
+
+  /// `null` tant que rien n'est choisi, [louee], ou l'identifiant d'une voiture
+  /// enregistrée.
+  String? voiture;
+  final nom = TextEditingController();
+  final plaque = TextEditingController();
+  final prix = TextEditingController();
+  String couleur = '';
+  int capacite = 7;
+  int places = 1;
+  String paiement = surLeSite;
+
+  bool aucunBagage = false;
+  bool sacVoyage = false;
+  bool plusieursBagages = false;
+  bool fumeur = false;
+  String retard = '10 min';
+
+  /// Mois ouvert par le calendrier : celui de l'aller, pour un retour.
+  DateTime? dateProposee;
+
+  void changer(VoidCallback change) {
+    change();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    nom.dispose();
+    plaque.dispose();
+    prix.dispose();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Lectures
+  // ---------------------------------------------------------------------------
+
+  static Ville? _ville(String name) {
+    if (name.isEmpty) return null;
+    final key = sansAccents(name);
+    for (final city in EspaceMembre.instance.villes) {
+      if (city.cle == key) return city;
+    }
+    return null;
+  }
+
+  List<String> get lieuxDepart => _ville(villeDepart)?.lieux ?? const [];
+  List<String> get lieuxArrivee => _ville(villeArrivee)?.lieux ?? const [];
+
+  DateTime? get departLe => date == null || heure == null
+      ? null
+      : DateTime(
+          date!.year,
+          date!.month,
+          date!.day,
+          heure!.hour,
+          heure!.minute,
+        );
+
+  /// Le prix saisi, entier quand il tombe juste.
+  num? get prixSaisi {
+    final value = double.tryParse(
+      prix.text.replaceAll(RegExp(r'\s'), '').replaceAll(',', '.'),
+    );
+    if (value == null || !value.isFinite || value <= 0) return null;
+    return value == value.roundToDouble() ? value.toInt() : value;
+  }
+
+  bool get _trajetPret =>
+      lieuxDepart.contains(lieuDepart) &&
+      lieuxArrivee.contains(lieuArrivee) &&
+      !memeVille &&
+      (departLe?.isAfter(DateTime.now()) ?? false);
+
+  bool get _voiturePrete =>
+      voiture != null &&
+      nom.text.trim().isNotEmpty &&
+      plaque.text.trim().isNotEmpty &&
+      (voiture != louee || couleur.isNotEmpty) &&
+      places > 0 &&
+      prixSaisi != null;
+
+  bool complete(int etape) => switch (etape) {
+    0 => _trajetPret,
+    1 => _voiturePrete,
+    _ => true,
+  };
+
+  bool get memeVille =>
+      villeDepart.isNotEmpty &&
+      sansAccents(villeDepart) == sansAccents(villeArrivee);
+
+  /// La première étape à reprendre, ou `null` quand tout est prêt.
+  int? get etapeIncomplete => !_trajetPret
+      ? 0
+      : !_voiturePrete
+      ? 1
+      : null;
+
+  /// Part des réponses déjà données, de 0 à 1.
+  double avance(int etape) {
+    final answers = [
+      villeDepart.isNotEmpty,
+      lieuDepart != null,
+      villeArrivee.isNotEmpty,
+      lieuArrivee != null,
+      date != null,
+      heure != null,
+      voiture != null,
+      nom.text.trim().isNotEmpty && plaque.text.trim().isNotEmpty,
+      prixSaisi != null,
+      etape > 2,
+    ];
+    return answers.where((done) => done).length / (answers.length + 1);
+  }
+
+  List<String> get preferences =>
+      Trajet('', {'references': _references}).preferences;
+
+  Map<String, dynamic> get _references => {
+    'aucun_bagage': aucunBagage,
+    'sac_voyage': sacVoyage,
+    'plus_bagage': plusieursBagages,
+    'espace_fumeur': fumeur,
+    'retard': retard,
+  };
+
+  /// Le document de la collection `annonces`.
+  Map<String, dynamic> document({required String uid, required String email}) {
+    final departure = departLe!;
+    return {
+      'ville_depart': {
+        'nom_ville_dep': _ville(villeDepart)?.nom ?? villeDepart,
+        'lieu_depart': lieuDepart,
+        'heure_depart': PaperHeure.texte(heure!),
+        'date_depart': dateChiffres(departure),
+        'depart_at': Timestamp.fromDate(departure),
+      },
+      'ville_arrivee': {
+        'nom_ville_arr': _ville(villeArrivee)?.nom ?? villeArrivee,
+        'lieu_arrivee': lieuArrivee,
+      },
+      'voiture': {
+        'nom_voiture': nom.text.trim(),
+        'nb_places': places,
+        'prix': prixSaisi,
+        'immatriculation': plaque.text.trim(),
+        'couleur': couleur,
+        'systeme_paie': paiement,
+      },
+      'references': _references,
+      'date_creation': FieldValue.serverTimestamp(),
+      'statut_annonce': {'activer': true, 'annuler': false, 'terminer': false},
+      'nombre_reservations': 0,
+      'email_conducteur': email,
+      'id_conducteur': uid,
+      if (voiture != louee) 'id_voiture': voiture,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Remplissages
+  // ---------------------------------------------------------------------------
+
+  void choisirDepart(String city) => changer(() {
+    // Choisir la ville d'en face inverse le trajet.
+    if (sansAccents(city) == sansAccents(villeArrivee)) return _swap();
+    if (city != villeDepart) lieuDepart = null;
+    villeDepart = city;
+    if (lieuxDepart.length == 1) lieuDepart = lieuxDepart.single;
+  });
+
+  void choisirArrivee(String city) => changer(() {
+    if (sansAccents(city) == sansAccents(villeDepart)) return _swap();
+    if (city != villeArrivee) lieuArrivee = null;
+    villeArrivee = city;
+    if (lieuxArrivee.length == 1) lieuArrivee = lieuxArrivee.single;
+  });
+
+  void inverser() => changer(_swap);
+
+  void _swap() {
+    final (city, place) = (villeDepart, lieuDepart);
+    villeDepart = villeArrivee;
+    lieuDepart = lieuArrivee;
+    villeArrivee = city;
+    lieuArrivee = place;
+  }
+
+  void choisirVoiture(Vehicule car) => changer(() {
+    voiture = car.id;
+    nom.text = car.nom;
+    plaque.text = car.immatriculation;
+    couleur = car.couleur;
+    capacite = car.places;
+    places = car.places;
+  });
+
+  void choisirLouee() {
+    if (voiture == louee) return;
+    changer(() {
+      voiture = louee;
+      nom.clear();
+      plaque.clear();
+      couleur = '';
+      capacite = 7;
+      places = 1;
+    });
+  }
+
+  void vider() => changer(() {
+    villeDepart = villeArrivee = '';
+    lieuDepart = lieuArrivee = null;
+    date = dateProposee = null;
+    heure = null;
+    voiture = null;
+    nom.clear();
+    plaque.clear();
+    prix.clear();
+    couleur = '';
+    capacite = 7;
+    places = 1;
+    paiement = surLeSite;
+    aucunBagage = sacVoyage = plusieursBagages = fumeur = false;
+    retard = '10 min';
+  });
+
+  /// Le chemin inverse, avec la même voiture et le même prix. Il ne reste que
+  /// la date et l'heure à donner.
+  void retour() => changer(() {
+    _swap();
+    dateProposee = date;
+    date = null;
+    heure = null;
+  });
+
+  /// Repart d'un trajet déjà publié.
+  void reprendre(Trajet trip) {
+    vider();
+    changer(() {
+      villeDepart = _ville(trip.villeDepart)?.nom ?? '';
+      villeArrivee = _ville(trip.villeArrivee)?.nom ?? '';
+      if (lieuxDepart.contains(trip.lieuDepart)) lieuDepart = trip.lieuDepart;
+      if (lieuxArrivee.contains(trip.lieuArrivee)) {
+        lieuArrivee = trip.lieuArrivee;
+      }
+      final id = texteDe(trip.data['id_voiture']);
+      final owned = EspaceMembre.instance.vehicules.where(
+        (car) => car.id == id,
+      );
+      if (owned.isNotEmpty) {
+        choisirVoiture(owned.first);
+      } else {
+        choisirLouee();
+        nom.text = texteDe(carteDe(trip.data['voiture'])['nom_voiture']);
+        plaque.text = trip.immatriculation;
+        couleur = trip.couleur;
+      }
+      places = trip.placesTotal.clamp(1, capacite);
+      if (trip.prix > 0) prix.text = '${trip.prix}';
+      paiement = trip.paiementEnLigne ? surLeSite : comptant;
+      final references = carteDe(trip.data['references']);
+      aucunBagage = references['aucun_bagage'] == true;
+      sacVoyage = references['sac_voyage'] == true;
+      plusieursBagages = references['plus_bagage'] == true;
+      fumeur = references['espace_fumeur'] == true;
+      retard = texteDe(references['retard']).startsWith('20')
+          ? '20 min'
+          : '10 min';
+    });
+  }
+}

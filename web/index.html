@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <!-- Remplacé par la valeur de « flutter build web --base-href ». -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=Edge">
+  <title>Trips</title>
+  <meta name="description" content="Trips, le covoiturage entre les villes de Côte d’Ivoire. Cherchez un trajet, réservez votre place ou partagez la vôtre. Coupez les frais, pas la route.">
+  <meta name="theme-color" content="#9CAF88">
+
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_CI">
+  <meta property="og:title" content="Trips : coupez les frais, pas la route">
+  <meta property="og:description" content="Le covoiturage entre les villes de Côte d’Ivoire.">
+  <meta property="og:image" content="icons/Icon-512.png">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Trips">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    @font-face {
+      font-family: "Bricolage";
+      src: url("assets/assets/fonts/BricolageGrotesque.ttf") format("truetype");
+      font-weight: 200 800;
+      font-stretch: 75% 100%;
+      font-display: block;
+    }
+
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #9CAF88;
+    }
+
+    /* L'écran d'attente : la table de découpe, la voiture, la route. */
+    #depart {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      color: #1C2419;
+      background-color: #9CAF88;
+      background-image:
+        linear-gradient(rgba(247, 245, 239, .2) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(247, 245, 239, .2) 1px, transparent 1px);
+      background-size: 80px 80px;
+      transition: transform .75s cubic-bezier(.76, 0, .24, 1);
+    }
+
+    #depart.parti {
+      transform: translateY(-102%);
+    }
+
+    #depart img {
+      width: min(300px, 62vw);
+      animation: rouler .62s ease-in-out infinite alternate;
+    }
+
+    #depart .route {
+      width: 100%;
+      height: 44px;
+      margin-top: -13px;
+      background: #2B3524;
+      position: relative;
+      z-index: -1;
+      box-shadow: 0 5px 9px rgba(28, 36, 25, .28);
+    }
+
+    #depart .route::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: -90px;
+      top: 22px;
+      height: 4px;
+      background: repeating-linear-gradient(90deg, #F7F5EF 0 46px, transparent 46px 90px);
+      animation: defiler .55s linear infinite;
+    }
+
+    #depart p {
+      margin: 34px 24px 0;
+      font: 800 clamp(26px, 5vw, 44px)/1 "Bricolage", sans-serif;
+      font-stretch: 80%;
+      letter-spacing: -.02em;
+      text-align: center;
+    }
+
+    @keyframes rouler {
+      from { transform: translateY(0) rotate(0); }
+      to { transform: translateY(-4px) rotate(-.7deg); }
+    }
+
+    @keyframes defiler {
+      to { transform: translateX(-90px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #depart, #depart img, #depart .route::after {
+        animation: none;
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="depart" role="status" aria-label="Trips se charge">
+    <img src="icons/voiture.png" alt="" width="300" height="190">
+    <div class="route"></div>
+    <p>Coupez les frais, pas la route.</p>
+  </div>
+
+  <noscript>Trips a besoin de JavaScript pour fonctionner.</noscript>
+
+  <script>
+    // La première image de l'application est prête : la feuille se lève.
+    window.addEventListener('flutter-first-frame', function () {
+      var depart = document.getElementById('depart');
+      if (!depart) return;
+      depart.classList.add('parti');
+      setTimeout(function () { depart.remove(); }, 900);
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

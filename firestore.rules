@@ -1,0 +1,331 @@
+rules_version = '2';
+
+// Règles de sécurité Trips : c'est ici que les autorisations sont réellement
+// appliquées. L'interface ne fait que masquer les actions interdites.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid))
+          .data.get('role', '').lower() in ['admin', 'administrateur'];
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // --- Profils -----------------------------------------------------------
+
+    match /users/{uid} {
+      // Champs que seul un administrateur peut modifier.
+      function adminOnlyFields() {
+        return [
+          'role', 'suspended', 'suspendedAt', 'deletedAt',
+          'accountStatus', 'accountStatusHistory',
+          'accountStatusUpdatedAt', 'accountStatusUpdatedBy',
+          'compteVerifie', 'identityVerified', 'licenseVerified',
+          'verificationDecisionAt', 'verificationDecisionBy',
+          'verificationDecisionByName', 'verificationComment',
+          'verificationRejectionReason', 'verificationHistory', 'motifPermis'
+        ];
+      }
+
+      // L'utilisateur peut seulement (re)demander un examen, jamais se valider.
+      function validIdentityRequest() {
+        return !changed().hasAny(['statutVerification', 'verificationStatus'])
+          || (request.resource.data.statutVerification == 'en_attente'
+            && request.resource.data.verificationStatus == 'pending'
+            && resource.data.get('compteVerifie', false) != true
+            && resource.data.get('identityVerified', false) != true);
+      }
+
+      function validLicenseRequest() {
+        return !changed().hasAny(['statutPermis'])
+          || (request.resource.data.statutPermis == 'en_attente'
+            && resource.data.get('licenseVerified', false) != true);
+      }
+
+      function validEmailFlag() {
+        return !changed().hasAny(['emailVerified', 'emailVerifie'])
+          || (!('emailVerifie' in changed())
+            && request.auth.token.get('email_verified', false) == true);
+      }
+
+      allow read: if signedIn();
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(
+          ['name', 'email', 'numero', 'role', 'createdAt'])
+        && request.resource.data.role == 'mixte';
+      allow update: if isAdmin()
+        || (isUser(uid)
+          && !changed().hasAny(adminOnlyFields())
+          && validIdentityRequest()
+          && validLicenseRequest()
+          && validEmailFlag());
+      allow delete: if false;
+    }
+
+    // --- Dossiers de vérification (privés) -----------------------------------
+
+    match /verifications/{uid} {
+      function userAfter() {
+        return getAfter(/databases/$(database)/documents/users/$(uid)).data;
+      }
+
+      function identityKeys() {
+        return ['nom', 'prenom', 'date_naissance', 'type_piece',
+          'numero_piece', 'expiration_piece', 'soumis_le', 'controle_identite'];
+      }
+
+      function licenseKeys() {
+        return ['numero_permis', 'expiration_permis', 'permis_soumis_le',
+          'controle_permis'];
+      }
+
+      // Modifier un dossier impose de repasser par l'examen d'un admin : les
+      // contrôles sont effacés et la demande redevient « en attente ».
+      function validOwnerWrite(keys) {
+        return keys.hasOnly(identityKeys().concat(licenseKeys()))
+          && (!keys.hasAny(identityKeys())
+            || (!('controle_identite' in request.resource.data)
+              && userAfter().get('statutVerification', '') == 'en_attente'))
+          && (!keys.hasAny(licenseKeys())
+            || (!('controle_permis' in request.resource.data)
+              && userAfter().get('statutPermis', '') == 'en_attente'));
+      }
+
+      allow read: if isUser(uid) || isAdmin();
+      allow create: if isUser(uid)
+        && validOwnerWrite(request.resource.data.keys());
+      allow update: if isAdmin()
+        || (isUser(uid) && validOwnerWrite(changed()));
+      allow delete: if isAdmin();
+
+      match /documents/{document} {
+        function fileAfter() {
+          return getAfter(
+            /databases/$(database)/documents/verifications/$(uid)).data;
+        }
+
+        allow read: if isUser(uid) || isAdmin();
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['contenu', 'envoye_le'])
+          && request.resource.data.contenu is bytes
+          && ((document in ['piece_recto', 'piece_verso', 'selfie']
+              && !('controle_identite' in fileAfter())
+              && userAfter().get('statutVerification', '') == 'en_attente')
+            || (document in ['permis_recto', 'permis_verso']
+              && !('controle_permis' in fileAfter())
+              && userAfter().get('statutPermis', '') == 'en_attente'));
+        allow delete: if isAdmin();
+      }
+    }
+
+    // --- Trajets -------------------------------------------------------------
+
+    match /annonces/{tripId} {
+      function status(data) {
+        return data.get('statut_annonce', {});
+      }
+
+      function flag(data, key) {
+        return status(data) is map && status(data).get(key, false) == true;
+      }
+
+      function cancelled(data) {
+        return flag(data, 'annuler') || flag(data, 'annulee')
+          || flag(data, 'cancelled');
+      }
+
+      // Le conducteur commence puis termine son trajet. Il ne peut ni
+      // l'annuler, ni le rouvrir, ni lever une suspension.
+      function driverProgress() {
+        return resource.data.id_conducteur == request.auth.uid
+          && changed().hasOnly(['statut_annonce', 'commence_le', 'termine_le'])
+          && !cancelled(resource.data)
+          && !cancelled(request.resource.data)
+          && !flag(resource.data, 'terminer')
+          && !flag(resource.data, 'suspendu')
+          && !flag(request.resource.data, 'suspendu')
+          && !flag(request.resource.data, 'activer')
+          && flag(request.resource.data, 'commencer')
+          && (!flag(request.resource.data, 'terminer')
+            || flag(resource.data, 'commencer'));
+      }
+
+      // Un passager réserve : les places libres diminuent d'autant que les
+      // places réservées augmentent, sur un trajet encore actif.
+      function seatBooking() {
+        let before = resource.data.voiture.nb_places;
+        let after = request.resource.data.voiture.nb_places;
+        return changed().hasOnly(['voiture', 'nombre_reservations'])
+          && request.resource.data.voiture.diff(resource.data.voiture)
+            .affectedKeys().hasOnly(['nb_places'])
+          && !cancelled(resource.data)
+          && !flag(resource.data, 'terminer')
+          && !flag(resource.data, 'commencer')
+          && !flag(resource.data, 'suspendu')
+          && after >= 0
+          && after < before
+          && request.resource.data.nombre_reservations
+            == resource.data.get('nombre_reservations', 0) + before - after;
+      }
+
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.id_conducteur == request.auth.uid
+        && !cancelled(request.resource.data)
+        && !flag(request.resource.data, 'terminer')
+        && !flag(request.resource.data, 'commencer');
+      allow update: if isAdmin()
+        || (signedIn() && (driverProgress() || seatBooking()));
+      // Supprimer reviendrait à annuler : réservé à l'administration.
+      allow delete: if isAdmin();
+    }
+
+    // --- Réservations --------------------------------------------------------
+
+    match /reservations/{reservationId} {
+      function tripPath(data) {
+        return /databases/$(database)/documents/annonces/$(data.id_annonce);
+      }
+
+      function validBooking() {
+        let data = request.resource.data;
+        let before = get(tripPath(data)).data;
+        let after = getAfter(tripPath(data)).data;
+        return data.id_passager == request.auth.uid
+          && data.statut_reservation == 'confirmée'
+          && data.nombre_places is int
+          && data.nombre_places > 0
+          && data.get('id_conducteur', '') == before.get('id_conducteur', '')
+          && after.voiture.nb_places
+            == before.voiture.nb_places - data.nombre_places;
+      }
+
+      // Le conducteur ne peut que terminer une réservation, en même temps que
+      // le trajet. L'annulation est réservée à l'administration.
+      function driverFinish() {
+        return resource.data.id_conducteur == request.auth.uid
+          && changed().hasOnly(['statut_reservation', 'terminee_le'])
+          && request.resource.data.statut_reservation == 'terminée'
+          && !(resource.data.statut_reservation
+            in ['annulée', 'annulee', 'cancelled'])
+          && getAfter(tripPath(resource.data)).data.statut_annonce.terminer
+            == true;
+      }
+
+      allow read: if signedIn()
+        && (resource.data.get('id_passager', '') == request.auth.uid
+          || resource.data.get('id_conducteur', '') == request.auth.uid
+          || isAdmin());
+      allow create: if signedIn() && validBooking();
+      allow update: if isAdmin() || (signedIn() && driverFinish());
+      allow delete: if isAdmin();
+    }
+
+    // --- Avis ----------------------------------------------------------------
+
+    match /avis/{reviewId} {
+      function validReview() {
+        let data = request.resource.data;
+        let booking = get(/databases/$(database)/documents/reservations/$(data.id_reservation)).data;
+        return data.auteur_id == request.auth.uid
+          && booking.statut_reservation == 'terminée'
+          && booking.id_annonce == data.id_trajet
+          && booking.id_conducteur == data.id_conducteur
+          && booking.id_passager == data.id_passager
+          && data.note_globale is int
+          && data.note_globale >= 1
+          && data.note_globale <= 5
+          && data.commentaire is string
+          && data.commentaire.size() <= 500
+          // L'identifiant fixe garantit un seul avis par personne et trajet.
+          && ((data.auteur_role == 'conducteur'
+              && data.auteur_id == data.id_conducteur
+              && data.cible_id == data.id_passager
+              && reviewId == data.id_trajet + '_' + data.id_passager)
+            || (data.auteur_role == 'passager'
+              && data.auteur_id == data.id_passager
+              && data.cible_id == data.id_conducteur
+              && reviewId
+                == 'conducteur_' + data.id_trajet + '_' + data.id_passager));
+      }
+
+      allow read: if signedIn();
+      allow create: if signedIn() && validReview();
+      allow update, delete: if isAdmin();
+    }
+
+    // --- Messagerie liée aux trajets -----------------------------------------
+
+    match /conversations/{conversationId} {
+      function validConversation() {
+        let data = request.resource.data;
+        let booking = get(/databases/$(database)/documents/reservations/$(data.id_reservation)).data;
+        return request.auth.uid in [data.id_conducteur, data.id_passager]
+          && data.participants == [data.id_conducteur, data.id_passager]
+          && conversationId == data.id_trajet + '_' + data.id_passager
+          && booking.id_annonce == data.id_trajet
+          && booking.id_conducteur == data.id_conducteur
+          && booking.id_passager == data.id_passager;
+      }
+
+      // `resource == null` : savoir qu'une conversation n'existe pas encore.
+      allow get: if signedIn()
+        && (resource == null || request.auth.uid in resource.data.participants);
+      allow list: if signedIn()
+        && request.auth.uid in resource.data.participants;
+      allow create: if signedIn() && validConversation();
+      allow update: if signedIn()
+        && request.auth.uid in resource.data.participants
+        && changed().hasOnly(['dernier_message', 'dernier_auteur',
+          'dernier_message_le', 'id_reservation', 'trajet',
+          'non_lus_conducteur', 'non_lus_passager']);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        allow create: if signedIn()
+          && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+          && request.resource.data.keys().hasOnly(
+            ['auteur_id', 'texte', 'createdAt'])
+          && request.resource.data.auteur_id == request.auth.uid
+          && request.resource.data.texte is string
+          && request.resource.data.texte.size() > 0
+          && request.resource.data.texte.size() <= 1000
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // --- Véhicules et villes -------------------------------------------------
+
+    match /voitures/{vehicleId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.id_utilisateur == request.auth.uid;
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.id_utilisateur == request.auth.uid
+          && request.resource.data.id_utilisateur == request.auth.uid);
+      allow delete: if isAdmin()
+        || (signedIn() && resource.data.id_utilisateur == request.auth.uid);
+    }
+
+    match /villes/{cityId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+  }
+}

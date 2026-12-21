@@ -28,6 +28,15 @@ class ReservationService {
       if (!snapshot.exists) {
         throw StateError('Ce trajet n’est plus disponible.');
       }
+      final passenger = (await transaction.get(
+        _firestore.collection('users').doc(passengerId),
+      )).data();
+      if (passenger?['identityVerified'] != true &&
+          passenger?['compteVerifie'] != true) {
+        throw StateError(
+          'Votre carte d’identité doit être vérifiée avant de réserver.',
+        );
+      }
       final data = snapshot.data()!;
       final trip = Trajet(tripId, data);
       if (trip.conducteurId == passengerId) {

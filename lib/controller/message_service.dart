@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trips/controller/base.dart';
+import 'package:trips/controller/modeles.dart';
 
 /// Messagerie privée entre le conducteur et un passager, liée à un trajet.
 ///
@@ -46,6 +47,20 @@ class MessageService {
         },
       );
 
+  /// Vrai quand le trajet est terminé ou annulé : la conversation se lit
+  /// encore, mais on ne peut plus y écrire.
+  Stream<bool> fermee(String tripId) => _firestore
+      .collection('annonces')
+      .doc(tripId)
+      .snapshots()
+      .map((doc) => conversationFermee(doc.data()));
+
+  static bool conversationFermee(Map<String, dynamic>? trip) {
+    if (trip == null) return false;
+    final current = Trajet('', trip);
+    return current.termine || current.annule;
+  }
+
   static int nonLus(Map<String, dynamic>? data, String userId) {
     if (data == null) return 0;
     final value = data[_unreadField(isDriver: data['id_conducteur'] == userId)];
@@ -65,6 +80,13 @@ class MessageService {
     if (senderId != conversation.driverId &&
         senderId != conversation.passengerId) {
       throw StateError('Vous ne participez pas à cette conversation.');
+    }
+    final trip = await _firestore
+        .collection('annonces')
+        .doc(conversation.tripId)
+        .get();
+    if (conversationFermee(trip.data())) {
+      throw StateError('Ce trajet est terminé : la messagerie est fermée.');
     }
     final reference = _conversations.doc(conversation.id);
     final batch = _firestore.batch()

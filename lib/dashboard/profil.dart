@@ -390,7 +390,7 @@ class _ControlesState extends State<_Controles> {
         switch (state) {
           EtatVerif.faite => ok,
           EtatVerif.enAttente =>
-            'L’équipe Trips examine votre dossier. Le résultat s’affichera '
+            'L’équipe YaPlace examine votre dossier. Le résultat s’affichera '
                 'ici.',
           EtatVerif.absente => todo,
           _ => 'Votre dossier vous est revenu, à corriger.',

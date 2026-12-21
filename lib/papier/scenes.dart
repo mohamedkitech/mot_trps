@@ -306,7 +306,7 @@ _Plan _ticket(double x, {double scale = 1, double angle = -.06}) => _Plan(
     );
     _write(pen.canvas, 'Korhogo', const Offset(-46, 28), 26);
     pen.at(const Offset(95, 0), () {
-      _write(pen.canvas, 'TRIPS', Offset.zero, 25, color: TripsColors.card);
+      _write(pen.canvas, 'YAPLACE', Offset.zero, 25, color: TripsColors.card);
     }, angle: math.pi / 2);
   }, angle: angle),
   scale: scale,

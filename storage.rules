@@ -1,0 +1,44 @@
+rules_version = '2';
+
+// Règles de Firebase Storage pour YaPlace. Seules les photos des pièces
+// (carte d'identité, selfie, permis) y sont rangées :
+// verifications/{uid}/{document}. Personne d'autre que le membre et l'équipe
+// ne peut les lire.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function profile() {
+      return firestore.get(
+        /databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return request.auth != null
+        && profile().get('role', '').lower() in ['admin', 'administrateur'];
+    }
+
+    match /verifications/{uid}/{document} {
+      // Une image de 5 Mo au plus, pour un document connu. Une pièce déjà
+      // validée ne se remplace plus.
+      function validUpload() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && request.resource.size < 5 * 1024 * 1024
+          && request.resource.contentType.matches('image/(jpeg|png|webp)')
+          && ((document in ['piece_recto', 'piece_verso', 'selfie']
+              && profile().get('identityVerified', false) != true)
+            || (document in ['permis_recto', 'permis_verso']
+              && profile().get('licenseVerified', false) != true));
+      }
+
+      allow read: if (request.auth != null && request.auth.uid == uid)
+        || isAdmin();
+      allow create, update: if validUpload();
+      allow delete: if isAdmin();
+    }
+
+    // Tout le reste est fermé.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

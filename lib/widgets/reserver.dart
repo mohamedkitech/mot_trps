@@ -17,6 +17,7 @@ import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/verification_requise.dart';
 
 /// Réserver une place : on choisit combien, on confirme, et le billet se
 /// détache. Renvoie `true` si la réservation est faite.
@@ -25,6 +26,11 @@ Future<bool> reserverTrajet(
   Trajet trajet, {
   int places = 1,
 }) async {
+  // La carte d'identité du passager doit être vérifiée par l'équipe.
+  if (!await exigerVerification(context, conducteur: false) ||
+      !context.mounted) {
+    return false;
+  }
   final ticket = await montrerFeuille<(String, int)>(
     context,
     label: 'la réservation',
@@ -124,7 +130,8 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
       _fail(
         error.code == 'permission-denied'
             ? 'La réservation a été refusée. Le trajet vient peut-être de '
-                  'partir ou d’être complété.'
+                  'partir ou d’être complété, ou votre identité n’est pas '
+                  'encore vérifiée.'
             : 'La réservation n’est pas partie (${error.message ?? error.code}). '
                   'Réessayez dans un instant.',
       );

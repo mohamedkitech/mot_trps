@@ -27,7 +27,7 @@ const _socialUrls = <String, String>{
 const _helpLinks = [
   ('Questions fréquentes', '/contact'),
   ('Écrire à l’équipe', '/contact'),
-  ('À propos de Trips', '/propos'),
+  ('À propos de YaPlace', '/propos'),
 ];
 
 const _legalLinks = [
@@ -190,7 +190,7 @@ class _FooterState extends State<_Footer> {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        '© ${DateTime.now().year} Trips · Bouaké, Côte d’Ivoire',
+                        '© ${DateTime.now().year} YaPlace · Yamoussoukro, Côte d’Ivoire',
                         style: const TextStyle(
                           color: TripsColors.sageLight,
                           fontSize: 13.5,
@@ -198,11 +198,11 @@ class _FooterState extends State<_Footer> {
                       ),
                       ...socials,
                       CutLink(
-                        label: 'contact@trips.ci',
+                        label: 'contact@yaplace.ci',
                         size: 13.5,
                         color: TripsColors.sageLight,
                         onTap: () =>
-                            launchUrl(Uri.parse('mailto:contact@trips.ci')),
+                            launchUrl(Uri.parse('mailto:contact@yaplace.ci')),
                       ),
                     ],
                   ),

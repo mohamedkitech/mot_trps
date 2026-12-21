@@ -8,6 +8,7 @@ import 'package:trips/controller/modeles.dart';
 import 'package:trips/controller/session.dart';
 import 'package:trips/dashboard/annonce/brouillon.dart';
 import 'package:trips/dashboard/app_drawer.dart';
+import 'package:trips/dashboard/profil/etats.dart' show raisonDe;
 import 'package:trips/dashboard/recherche/voiture.dart';
 import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/champs.dart';
@@ -88,22 +89,28 @@ class EtapeTrajet extends StatelessWidget {
       String ville,
       String? value,
       List<String> places,
-      ValueChanged<String> onChanged,
-    ) => PaperSelect<String>(
+      ValueChanged<String> onChanged, {
+      required bool arrival,
+    }) => PaperSelect<String>(
       label: label,
       icon: Icons.place_outlined,
       value: places.contains(value) ? value : null,
       hint: ville.isNotEmpty && places.isEmpty
-          ? 'Aucun lieu dans cette ville'
+          ? 'Aucun lieu : choisissez « Autre lieu »'
           : null,
-      items: [for (final item in places) (item, item)],
-      onChanged: onChanged,
-      validator: (value) => value != null
+      items: [
+        for (final item in places) (item, item),
+        // Un lieu qui manque s'ajoute à la ville choisie.
+        if (ville.isNotEmpty) (_autreLieu, 'Autre lieu…'),
+      ],
+      onChanged: (value) => value == _autreLieu
+          ? _nouveauLieu(context, b, ville, arrival: arrival)
+          : onChanged(value),
+      validator: (value) => value != null && value != _autreLieu
           ? null
-          : ville.isNotEmpty && places.isEmpty
-          ? 'Cette ville n’a pas encore de point de rendez-vous. '
-                'Choisissez-en une autre.'
-          : 'Choisissez un lieu.',
+          : ville.isEmpty
+          ? 'Choisissez d’abord la ville.'
+          : 'Choisissez un lieu, ou ajoutez-en un avec « Autre lieu ».',
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -128,6 +135,7 @@ class EtapeTrajet extends StatelessWidget {
             b.lieuDepart,
             b.lieuxDepart,
             (value) => b.changer(() => b.lieuDepart = value),
+            arrival: false,
           ),
         ),
         Padding(
@@ -160,6 +168,7 @@ class EtapeTrajet extends StatelessWidget {
             b.lieuArrivee,
             b.lieuxArrivee,
             (value) => b.changer(() => b.lieuArrivee = value),
+            arrival: true,
           ),
         ),
         const SizedBox(height: 26),
@@ -190,6 +199,100 @@ class EtapeTrajet extends StatelessWidget {
       ],
     );
   }
+}
+
+/// La valeur du choix « Autre lieu » dans la liste des lieux.
+const _autreLieu = '__autre_lieu__';
+
+/// Demande le nom d'un lieu qui manque, puis l'ajoute à la ville.
+Future<void> _nouveauLieu(
+  BuildContext context,
+  Brouillon b,
+  String ville, {
+  required bool arrival,
+}) async {
+  final name = await montrerFeuille<String>(
+    context,
+    label: 'le nouveau lieu',
+    largeur: 480,
+    builder: (_) => _FeuilleLieu(ville: ville, arrivee: arrival),
+  );
+  if (name == null || !context.mounted) return;
+  try {
+    await b.ajouterLieu(name, arrivee: arrival);
+    if (context.mounted) {
+      annoncer(context, '« ${name.trim()} » est ajouté à $ville.');
+    }
+  } on StateError catch (error) {
+    if (context.mounted) annoncer(context, error.message, erreur: true);
+  } on Object catch (error) {
+    if (context.mounted) {
+      annoncer(
+        context,
+        'Le lieu n’a pas pu être ajouté : ${raisonDe(error)}',
+        erreur: true,
+      );
+    }
+  }
+}
+
+class _FeuilleLieu extends StatefulWidget {
+  const _FeuilleLieu({required this.ville, required this.arrivee});
+
+  final String ville;
+  final bool arrivee;
+
+  @override
+  State<_FeuilleLieu> createState() => _FeuilleLieuState();
+}
+
+class _FeuilleLieuState extends State<_FeuilleLieu> {
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final text = _name.text.trim();
+    if (text.length >= 2) Navigator.of(context).pop(text);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _name,
+    builder: (context, _) => CorpsFeuille(
+      titre: widget.arrivee ? 'Autre point d’arrivée' : 'Autre point de départ',
+      texte:
+          'Le lieu est ajouté à ${widget.ville} : les autres conducteurs '
+          'pourront aussi le choisir.',
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Annuler'),
+        ),
+        PaperButton(
+          label: 'Ajouter le lieu',
+          onPressed: _name.text.trim().length < 2 ? null : _done,
+        ),
+      ],
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 80,
+          textCapitalization: TextCapitalization.sentences,
+          onSubmitted: (_) => _done(),
+          decoration: const InputDecoration(
+            labelText: 'Nom du lieu',
+            hintText: 'Ex. : Gare routière, Carrefour de la mairie',
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 // -----------------------------------------------------------------------------

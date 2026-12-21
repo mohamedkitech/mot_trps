@@ -217,7 +217,7 @@ double snip(double distance, {double bite = 120}) {
 // Voiture
 // -----------------------------------------------------------------------------
 
-/// La voiture Trips, de profil, tournée vers la droite (environ 250 × 150).
+/// La voiture YaPlace, de profil, tournée vers la droite (environ 250 × 150).
 /// [roll] est la distance parcourue : elle fait tourner les roues.
 void paintCar(
   Canvas canvas, {

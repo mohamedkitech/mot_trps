@@ -18,7 +18,7 @@ import 'package:trips/widgets/navigation.dart';
 
 /// L'ouverture du site. Les ciseaux coupent l'affiche en deux, le pays de
 /// papier se dresse derrière, et la voiture monte d'Abidjan à Korhogo en
-/// expliquant, ville après ville, comment on voyage avec Trips.
+/// expliquant, ville après ville, comment on voyage avec YaPlace.
 class SceneVoyage extends StatefulWidget {
   const SceneVoyage({super.key});
 
@@ -402,7 +402,7 @@ class _Promesse extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       const Text(
-        'Trips relie les villes de Côte d’Ivoire en covoiturage. Le conducteur '
+        'YaPlace relie les villes de Côte d’Ivoire en covoiturage. Le conducteur '
         'propose ses places libres, chacun paie sa part.',
         style: TextStyle(
           color: TripsColors.inkSoft,

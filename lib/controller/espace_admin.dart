@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:trips/controller/admin_service.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
@@ -15,7 +16,9 @@ enum FluxAdmin {
   reservations('reservations'),
   avis('avis'),
   villes('villes'),
-  dossiers('verifications');
+  dossiers('verifications'),
+  voitures('voitures'),
+  demandes('demandes');
 
   const FluxAdmin(this.collection);
 
@@ -167,15 +170,66 @@ class EspaceAdmin extends ChangeNotifier {
       if (compte.dossier == EtatDossier.attente) compte,
   ];
 
-  /// Les réservations qui ont un signalement, une réclamation ou un
-  /// remboursement à traiter.
-  List<Resa> get litiges => _memo(
-    'litiges',
-    () => [
-      for (final resa in reservations)
-        if (casOuverts(resa).isNotEmpty) resa,
-    ],
+  /// Les voitures, les dernières ajoutées d'abord.
+  List<Vehicule> get voitures => _memo(
+    FluxAdmin.voitures,
+    () =>
+        [for (final doc in _read(FluxAdmin.voitures)) Vehicule.du(doc)]
+          ..sort((a, b) => _latest(a.ajouteeLe, b.ajouteeLe)),
   );
+
+  List<Vehicule> get voituresAVerifier => [
+    for (final car in voitures)
+      if (car.controle == EtatVoiture.attente) car,
+  ];
+
+  /// Toutes les demandes, les plus récentes d'abord : celles de la collection
+  /// `demandes`, et les premières, rangées dans leur réservation.
+  List<Demande> get demandes => _memo(
+    FluxAdmin.demandes,
+    () => [
+      for (final doc in _read(FluxAdmin.demandes)) Demande.du(doc),
+      for (final resa in reservations)
+        for (final type in TypeDemande.values) ?Demande.ancienne(resa, type),
+    ]..sort((a, b) => _latest(a.le, b.le)),
+  );
+
+  List<Demande> demandesDe(TypeDemande type) => [
+    for (final item in demandes)
+      if (item.type == type) item,
+  ];
+
+  /// Les demandes encore ouvertes d'un type.
+  int ouvertes(TypeDemande type) =>
+      demandesDe(type).where((item) => item.ouverte).length;
+
+  /// Les demandes ouvertes sur une réservation.
+  List<Demande> demandesSur(String resaId) => [
+    for (final item in demandes)
+      if (item.resaId == resaId) item,
+  ];
+
+  /// Les réservations qui ont une demande encore ouverte.
+  List<Resa> get litiges => _memo('litiges', () {
+    final open = {
+      for (final item in demandes)
+        if (item.ouverte) item.resaId,
+    };
+    return [
+      for (final resa in reservations)
+        if (open.contains(resa.id)) resa,
+    ];
+  });
+
+  /// Les avis, rangés par trajet. Les avis de l'équipe qui ne visent aucun
+  /// trajet sont sous la clé vide.
+  Map<String, List<Avis>> get avisParTrajet => _memo('avis par trajet', () {
+    final groups = <String, List<Avis>>{};
+    for (final item in avis) {
+      groups.putIfAbsent(item.trajetId, () => []).add(item);
+    }
+    return groups;
+  });
 
   // ---------------------------------------------------------------------------
   // Recherches
@@ -239,28 +293,6 @@ class EspaceAdmin extends ChangeNotifier {
         },
       )[uid];
 }
-
-/// Les dossiers ouverts sur une réservation.
-const _cas = {
-  'signalement': 'Signalement',
-  'reclamation': 'Réclamation',
-  'refundRequest': 'Remboursement demandé',
-};
-
-/// Ce qu'il reste à traiter sur une réservation : le champ, son nom, et ce qui
-/// a été écrit.
-List<({String champ, String label, String commentaire, DateTime? le})>
-casOuverts(Resa resa) => [
-  for (final MapEntry(:key, :value) in _cas.entries)
-    if (carteDe(resa.data[key]) case final detail
-        when detail['statut'] == 'a_traiter')
-      (
-        champ: key,
-        label: value,
-        commentaire: texteDe(detail['commentaire']),
-        le: dateDe(detail['createdAt']),
-      ),
-];
 
 // -----------------------------------------------------------------------------
 // Compte

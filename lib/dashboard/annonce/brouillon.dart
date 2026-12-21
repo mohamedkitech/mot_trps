@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:trips/controller/base.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/formats.dart';
@@ -71,6 +72,32 @@ class Brouillon extends ChangeNotifier {
       if (city.cle == key) return city;
     }
     return null;
+  }
+
+  /// Ajoute un point de rendez-vous à [ville], dans la table `villes`, puis le
+  /// choisit pour le départ ou l'arrivée. Un lieu déjà connu est seulement
+  /// choisi.
+  Future<void> ajouterLieu(String lieu, {required bool arrivee}) async {
+    final name = lieu.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (name.length < 2) throw StateError('Écrivez le nom du lieu.');
+    final city = _ville(arrivee ? villeArrivee : villeDepart);
+    if (city == null) throw StateError('Choisissez d’abord la ville.');
+    String? known;
+    for (final place in city.lieux) {
+      if (sansAccents(place) == sansAccents(name)) known = place;
+    }
+    if (known == null) {
+      await Base.firestore.collection('villes').doc(city.id).update({
+        'lieux_ville': FieldValue.arrayUnion([name]),
+      });
+    }
+    changer(() {
+      if (arrivee) {
+        lieuArrivee = known ?? name;
+      } else {
+        lieuDepart = known ?? name;
+      }
+    });
   }
 
   List<String> get lieuxDepart => _ville(villeDepart)?.lieux ?? const [];

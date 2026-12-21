@@ -294,6 +294,10 @@ class _ConversationState extends State<_Conversation>
     duration: const Duration(milliseconds: 1150),
   );
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _subscription;
+  StreamSubscription<bool>? _tripListener;
+
+  /// Le trajet est terminé : on relit, on n'écrit plus.
+  bool _closed = false;
   Stream<QuerySnapshot<Map<String, dynamic>>>? _messages;
   bool _ready = false;
   bool _sending = false;
@@ -315,6 +319,11 @@ class _ConversationState extends State<_Conversation>
             if (mounted) setState(() => _error = error);
           },
         );
+    _tripListener = _service.fermee(widget.conversation.tripId).listen((
+      closed,
+    ) {
+      if (mounted && closed != _closed) setState(() => _closed = closed);
+    }, onError: (Object _) {});
   }
 
   // Les messages de la conversation affichée ne sont pas annoncés.
@@ -328,6 +337,7 @@ class _ConversationState extends State<_Conversation>
       notifier.openConversation = null;
     }
     unawaited(_subscription?.cancel());
+    unawaited(_tripListener?.cancel());
     _controller.dispose();
     _focus.dispose();
     _plane.dispose();
@@ -355,7 +365,7 @@ class _ConversationState extends State<_Conversation>
 
   Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (text.isEmpty || _sending || _closed) return;
     setState(() => _sending = true);
     if (!reduceMotion(context)) unawaited(_plane.forward(from: 0));
     try {
@@ -365,6 +375,8 @@ class _ConversationState extends State<_Conversation>
         texte: text,
       );
       _controller.clear();
+    } on StateError catch (error) {
+      if (mounted) annoncer(context, error.message, erreur: true);
     } on Object catch (error) {
       if (mounted) {
         annoncer(
@@ -518,7 +530,26 @@ class _ConversationState extends State<_Conversation>
     );
   }
 
-  Widget _buildComposer() => Padding(
+  Widget _buildComposer() => _closed
+      ? Padding(
+          padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: const NoteScotchee(
+                ruban: false,
+                icone: Icons.lock_outline_rounded,
+                titre: 'Messagerie fermée',
+                texte:
+                    'Ce trajet est terminé : vous pouvez relire la '
+                    'conversation, mais plus y écrire.',
+              ),
+            ),
+          ),
+        )
+      : _composer();
+
+  Widget _composer() => Padding(
     padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
     child: Center(
       child: ConstrainedBox(

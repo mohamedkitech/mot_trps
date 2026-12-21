@@ -24,6 +24,7 @@ import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/trips_motion.dart';
+import 'package:trips/widgets/verification_requise.dart';
 
 /// Publier un trajet : quatre étapes, et le billet qui s'imprime à côté.
 class Annonce extends StatefulWidget {
@@ -136,6 +137,10 @@ class _AnnonceState extends State<Annonce> {
       );
       return;
     }
+    // Carte d'identité et permis vérifiés par l'équipe.
+    if (!await exigerVerification(context, conducteur: true) || !mounted) {
+      return;
+    }
     // L'heure a pu passer, une ville ou un lieu être retirés entre-temps.
     if (_draft.etapeIncomplete case final step?) {
       _open(step);
@@ -199,6 +204,7 @@ class _AnnonceState extends State<Annonce> {
         decor: Decor.annonce,
       ),
       children: [
+        if (_published == null) const BandeauVerification(conducteur: true),
         KeyedSubtree(
           key: _top,
           child: switch (_published) {

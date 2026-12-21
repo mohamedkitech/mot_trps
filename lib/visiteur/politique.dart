@@ -9,15 +9,15 @@ class Politique extends StatelessWidget {
     route: '/politique',
     title: 'Confidentialité',
     updatedAt: '2 décembre 2026',
-    introduction: 'Trips respecte votre vie privée. Cette page présente les données personnelles susceptibles d’être utilisées, pourquoi elles le sont et les choix qui s’offrent à vous.',
+    introduction: 'YaPlace respecte votre vie privée. Cette page présente les données personnelles susceptibles d’être utilisées, pourquoi elles le sont et les choix qui s’offrent à vous.',
     sections: [
       LegalSection(
         title: 'Introduction',
-        body: 'Trips s’engage à protéger les données personnelles de ses utilisateurs et à les traiter avec transparence, conformément aux règles applicables en matière de protection des données.',
+        body: 'YaPlace s’engage à protéger les données personnelles de ses utilisateurs et à les traiter avec transparence, conformément aux règles applicables en matière de protection des données.',
       ),
       LegalSection(
         title: 'Données collectées',
-        body: 'Selon les fonctionnalités que vous utilisez, Trips peut traiter les catégories d’informations suivantes :',
+        body: 'Selon les fonctionnalités que vous utilisez, YaPlace peut traiter les catégories d’informations suivantes :',
         bullets: [
           'Informations personnelles : nom, prénom, adresse e-mail, numéro de téléphone et photo de profil.',
           'Informations de compte : historique des trajets, réservations, avis et notes.',
@@ -37,7 +37,7 @@ class Politique extends StatelessWidget {
       ),
       LegalSection(
         title: 'Partage des données',
-        body: 'Trips ne vend jamais vos données personnelles. Certaines informations utiles peuvent être communiquées de manière limitée :',
+        body: 'YaPlace ne vend jamais vos données personnelles. Certaines informations utiles peuvent être communiquées de manière limitée :',
         bullets: [
           'Aux conducteurs concernés, pour organiser une réservation.',
           'Aux passagers concernés, pour préparer le trajet réservé.',
@@ -46,7 +46,7 @@ class Politique extends StatelessWidget {
       ),
       LegalSection(
         title: 'Sécurité',
-        body: 'Trips applique des mesures de protection adaptées pour limiter les accès non autorisés et protéger les informations traitées, notamment :',
+        body: 'YaPlace applique des mesures de protection adaptées pour limiter les accès non autorisés et protéger les informations traitées, notamment :',
         bullets: [
           'Chiffrement des données lorsque les services et protocoles utilisés le permettent.',
           'Sécurisation de l’authentification, notamment via Firebase Authentication lorsque ce service est utilisé.',

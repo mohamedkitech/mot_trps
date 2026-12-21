@@ -552,7 +552,7 @@ class _NotificationHostState extends State<NotificationHost> {
       builder: (context, child) {
         final unread = MessageNotifier.instance.unread;
         return Title(
-          title: unread > 0 ? '($unread) Trips' : 'Trips',
+          title: unread > 0 ? '($unread) YaPlace' : 'YaPlace',
           color: TripsColors.sage,
           child: child!,
         );

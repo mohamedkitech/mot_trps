@@ -77,7 +77,7 @@ class _ContactState extends State<Contact> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  /// Une personne connectée n'a pas à redonner ce que Trips sait déjà.
+  /// Une personne connectée n'a pas à redonner ce que YaPlace sait déjà.
   void _prefill() {
     final session = TripsSession.instance;
     if (!session.signedIn || !session.loaded) return;
@@ -173,7 +173,7 @@ class _ContactState extends State<Contact> with SingleTickerProviderStateMixin {
       titre: 'Un mot à nous glisser ?',
       texte:
           'Une réservation, un paiement, un objet oublié sur la banquette : '
-          'écrivez à l’équipe Trips.',
+          'écrivez à l’équipe YaPlace.',
       decor: Decor.contact,
     ),
     children: [
@@ -573,7 +573,7 @@ const _questions = [
   ),
   (
     'Comment annuler une réservation ?',
-    'Seule l’équipe Trips peut annuler. Choisissez le sujet « Annulation » '
+    'Seule l’équipe YaPlace peut annuler. Choisissez le sujet « Annulation » '
         'sur cette page, avec la date et les villes, et prévenez votre '
         'conducteur par message.',
   ),

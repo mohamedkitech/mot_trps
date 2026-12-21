@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Règles de sécurité Trips : c'est ici que les autorisations sont réellement
+// Règles de sécurité YaPlace : c'est ici que les autorisations sont réellement
 // appliquées. L'interface ne fait que masquer les actions interdites.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -18,6 +18,21 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid))
           .data.get('role', '').lower() in ['admin', 'administrateur'];
+    }
+
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Carte d'identité vérifiée par l'équipe : nécessaire pour réserver.
+    function identityChecked() {
+      return me().get('identityVerified', false) == true
+        || me().get('compteVerifie', false) == true;
+    }
+
+    // Identité et permis vérifiés : nécessaires pour publier un trajet.
+    function driverChecked() {
+      return identityChecked() && me().get('licenseVerified', false) == true;
     }
 
     function changed() {
@@ -117,10 +132,13 @@ service cloud.firestore {
             /databases/$(database)/documents/verifications/$(uid)).data;
         }
 
+        // La photo est dans Storage ; ce document garde son chemin.
         allow read: if isUser(uid) || isAdmin();
         allow create, update: if isUser(uid)
-          && request.resource.data.keys().hasOnly(['contenu', 'envoye_le'])
-          && request.resource.data.contenu is bytes
+          && request.resource.data.keys().hasOnly(
+            ['chemin', 'taille', 'envoye_le'])
+          && request.resource.data.chemin
+            == 'verifications/' + uid + '/' + document
           && ((document in ['piece_recto', 'piece_verso', 'selfie']
               && !('controle_identite' in fileAfter())
               && userAfter().get('statutVerification', '') == 'en_attente')
@@ -147,10 +165,19 @@ service cloud.firestore {
           || flag(data, 'cancelled');
       }
 
+      // L'heure du départ est arrivée (les anciennes annonces n'ont pas de
+      // date lisible par les règles).
+      function departureReached() {
+        return !('depart_at' in resource.data.get('ville_depart', {}))
+          || request.time >= resource.data.ville_depart.depart_at;
+      }
+
       // Le conducteur commence puis termine son trajet. Il ne peut ni
-      // l'annuler, ni le rouvrir, ni lever une suspension.
+      // l'annuler, ni le rouvrir, ni lever une suspension. Il ne commence
+      // qu'à l'heure du départ.
       function driverProgress() {
         return resource.data.id_conducteur == request.auth.uid
+          && (flag(resource.data, 'commencer') || departureReached())
           && changed().hasOnly(['statut_annonce', 'commence_le', 'termine_le'])
           && !cancelled(resource.data)
           && !cancelled(request.resource.data)
@@ -161,6 +188,20 @@ service cloud.firestore {
           && flag(request.resource.data, 'commencer')
           && (!flag(request.resource.data, 'terminer')
             || flag(resource.data, 'commencer'));
+      }
+
+      // Le conducteur clôture les réservations : il part avec les passagers
+      // qu'il a. Seule l'administration peut rouvrir.
+      function driverClose() {
+        return resource.data.id_conducteur == request.auth.uid
+          && changed().hasOnly(['statut_annonce', 'cloture_le'])
+          && status(request.resource.data).diff(status(resource.data))
+            .affectedKeys().hasOnly(['cloture'])
+          && flag(request.resource.data, 'cloture')
+          && !cancelled(resource.data)
+          && !flag(resource.data, 'terminer')
+          && !flag(resource.data, 'commencer')
+          && !flag(resource.data, 'suspendu');
       }
 
       // Un passager réserve : les places libres diminuent d'autant que les
@@ -175,6 +216,7 @@ service cloud.firestore {
           && !flag(resource.data, 'terminer')
           && !flag(resource.data, 'commencer')
           && !flag(resource.data, 'suspendu')
+          && !flag(resource.data, 'cloture')
           && after >= 0
           && after < before
           && request.resource.data.nombre_reservations
@@ -184,11 +226,13 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn()
         && request.resource.data.id_conducteur == request.auth.uid
+        && driverChecked()
         && !cancelled(request.resource.data)
         && !flag(request.resource.data, 'terminer')
         && !flag(request.resource.data, 'commencer');
       allow update: if isAdmin()
-        || (signedIn() && (driverProgress() || seatBooking()));
+        || (signedIn()
+          && (driverProgress() || driverClose() || seatBooking()));
       // Supprimer reviendrait à annuler : réservé à l'administration.
       allow delete: if isAdmin();
     }
@@ -205,6 +249,7 @@ service cloud.firestore {
         let before = get(tripPath(data)).data;
         let after = getAfter(tripPath(data)).data;
         return data.id_passager == request.auth.uid
+          && identityChecked()
           && data.statut_reservation == 'confirmée'
           && data.nombre_places is int
           && data.nombre_places > 0
@@ -262,8 +307,23 @@ service cloud.firestore {
                 == 'conducteur_' + data.id_trajet + '_' + data.id_passager));
       }
 
+      // L'équipe peut noter un conducteur ou un passager.
+      function validAdminReview() {
+        let data = request.resource.data;
+        return isAdmin()
+          && data.auteur_id == request.auth.uid
+          && data.auteur_role == 'administrateur'
+          && data.cible_role in ['conducteur', 'passager']
+          && data.cible_id is string
+          && data.note_globale is int
+          && data.note_globale >= 1
+          && data.note_globale <= 5
+          && data.commentaire is string
+          && data.commentaire.size() <= 500;
+      }
+
       allow read: if signedIn();
-      allow create: if signedIn() && validReview();
+      allow create: if signedIn() && (validReview() || validAdminReview());
       allow update, delete: if isAdmin();
     }
 
@@ -297,7 +357,19 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if signedIn()
           && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        // On n'écrit plus une fois le trajet terminé ou annulé.
+        function tripOpen() {
+          let trip = get(/databases/$(database)/documents/annonces/$(get(/databases/$(database)/documents/conversations/$(conversationId)).data.id_trajet)).data;
+          let status = trip.get('statut_annonce', {});
+          return !(status is map)
+            || (status.get('terminer', false) != true
+              && status.get('annuler', false) != true
+              && status.get('annulee', false) != true
+              && status.get('cancelled', false) != true);
+        }
+
         allow create: if signedIn()
+          && tripOpen()
           && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
           && request.resource.data.keys().hasOnly(
             ['auteur_id', 'texte', 'createdAt'])
@@ -313,19 +385,59 @@ service cloud.firestore {
     // --- Véhicules et villes -------------------------------------------------
 
     match /voitures/{vehicleId} {
+      // Le contrôle de l'équipe : le propriétaire ne peut que le remettre en
+      // attente, en modifiant sa voiture.
+      function ownerKeepsControl() {
+        return request.resource.data.get('statut_verification', 'en_attente')
+            == 'en_attente'
+          && !request.resource.data.diff(
+              resource == null ? {} : resource.data).affectedKeys().hasAny(
+            ['verifiee_le', 'verifiee_par', 'motif_verification',
+              'historique_verification']);
+      }
+
       allow read: if signedIn();
       allow create: if signedIn()
-        && request.resource.data.id_utilisateur == request.auth.uid;
+        && request.resource.data.id_utilisateur == request.auth.uid
+        && ownerKeepsControl();
       allow update: if isAdmin()
         || (signedIn() && resource.data.id_utilisateur == request.auth.uid
-          && request.resource.data.id_utilisateur == request.auth.uid);
+          && request.resource.data.id_utilisateur == request.auth.uid
+          && ownerKeepsControl());
       allow delete: if isAdmin()
         || (signedIn() && resource.data.id_utilisateur == request.auth.uid);
     }
 
     match /villes/{cityId} {
+      // Un conducteur peut ajouter un lieu à une ville (« Autre lieu »), sans
+      // rien retirer ni changer d'autre.
+      function addsOnePlace() {
+        let before = resource.data.get('lieux_ville', []);
+        let after = request.resource.data.get('lieux_ville', []);
+        return changed().hasOnly(['lieux_ville'])
+          && after.hasAll(before)
+          && after.size() == before.size() + 1
+          && after[after.size() - 1] is string
+          && after[after.size() - 1].size() >= 2
+          && after[after.size() - 1].size() <= 80;
+      }
+
       allow read: if signedIn();
-      allow write: if isAdmin();
+      allow update: if isAdmin() || (signedIn() && addsOnePlace());
+      allow create, delete: if isAdmin();
+    }
+
+    // --- Réclamations, problèmes, remboursements ------------------------------
+
+    match /demandes/{requestId} {
+      allow read, write: if isAdmin();
+    }
+
+    // --- E-mails (extension « Trigger Email from Firestore ») -----------------
+
+    match /mail/{mailId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
     }
   }
 }

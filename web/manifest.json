@@ -1,6 +1,6 @@
 {
-    "name": "Trips",
-    "short_name": "Trips",
+    "name": "YaPlace",
+    "short_name": "YaPlace",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#9CAF88",

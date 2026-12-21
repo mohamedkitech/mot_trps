@@ -802,6 +802,7 @@ class FeuilleDeRoute extends StatelessWidget {
   static TagTone toneDe(EtatTrajet etat) => switch (etat) {
     EtatTrajet.ouvert => TagTone.sage,
     EtatTrajet.complet => TagTone.solidSage,
+    EtatTrajet.cloture => TagTone.forest,
     EtatTrajet.enRoute => TagTone.solidTomato,
     EtatTrajet.termine => TagTone.paper,
     EtatTrajet.suspendu => TagTone.kraft,

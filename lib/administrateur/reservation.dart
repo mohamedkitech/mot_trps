@@ -1,8 +1,9 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/administrateur/admin_widgets.dart';
+import 'package:trips/administrateur/demandes.dart';
 import 'package:trips/administrateur/trajets.dart';
-import 'package:trips/controller/base.dart';
+import 'package:trips/administrateur/utilisateurs.dart';
+import 'package:trips/controller/admin_service.dart';
 import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
@@ -12,9 +13,6 @@ import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
-
-/// Un dossier ouvert sur une réservation.
-typedef _Cas = ({String champ, String label, String commentaire, DateTime? le});
 
 enum _Filtre { toutes, confirmees, terminees, annulees, litiges }
 
@@ -56,7 +54,8 @@ class _ReservationAdmState extends State<ReservationAdm> {
     _Filtre.confirmees => resa.active,
     _Filtre.terminees => resa.terminee,
     _Filtre.annulees => resa.annulee,
-    _Filtre.litiges => casOuverts(resa).isNotEmpty,
+    _Filtre.litiges =>
+      EspaceAdmin.instance.demandesSur(resa.id).any((item) => item.ouverte),
   };
 
   @override
@@ -68,6 +67,7 @@ class _ReservationAdmState extends State<ReservationAdm> {
       FluxAdmin.comptes,
       FluxAdmin.trajets,
       FluxAdmin.avis,
+      FluxAdmin.demandes,
     ],
     texte: _summary,
     builder: (context, espace) {
@@ -84,7 +84,7 @@ class _ReservationAdmState extends State<ReservationAdm> {
             resa,
       ];
       return [
-        if (espace.litiges.isNotEmpty) _Litiges(espace.litiges),
+        if (espace.litiges.isNotEmpty) const _Renvoi(),
         OutilsAdmin<_Filtre>(
           indice: 'Passager, conducteur, ville ou numéro',
           onRecherche: (text) => setState(() => _query = text),
@@ -148,12 +148,13 @@ class _ReservationAdmState extends State<ReservationAdm> {
                     tone: toneResa(resa.etat),
                     hole: false,
                   ),
-                  if (casOuverts(resa).isNotEmpty)
-                    const PaperTag(
-                      'À examiner',
-                      tone: TagTone.kraft,
-                      hole: false,
-                    ),
+                  for (final item in espace.demandesSur(resa.id))
+                    if (item.ouverte)
+                      PaperTag(
+                        item.type.label,
+                        tone: TagTone.kraft,
+                        hole: false,
+                      ),
                 ],
               ),
             ],
@@ -164,6 +165,7 @@ class _ReservationAdmState extends State<ReservationAdm> {
                 'Ouvrir la fiche',
                 () => ouvrirReservation(context, resa.id),
               ),
+              ..._profils(context, resa),
               ..._actions(context, resa),
             ],
             onOuvrir: (resa) => ouvrirReservation(context, resa.id),
@@ -177,7 +179,7 @@ class _ReservationAdmState extends State<ReservationAdm> {
                 : _query.isEmpty && _filter == _Filtre.litiges
                 ? const EtatVide(
                     titre: 'Rien à examiner',
-                    texte: 'Tous les dossiers ouverts ont été traités.',
+                    texte: 'Aucune réservation n’a de demande ouverte.',
                   )
                 : const EtatVide(
                     titre: 'Aucune réservation trouvée',
@@ -193,153 +195,48 @@ class _ReservationAdmState extends State<ReservationAdm> {
 }
 
 // -----------------------------------------------------------------------------
-// Dossiers ouverts
+// Demandes
 // -----------------------------------------------------------------------------
 
-/// Les papiers kraft épinglés en haut de la page : un par dossier.
-class _Litiges extends StatefulWidget {
-  const _Litiges(this.reservations);
-
-  final List<Resa> reservations;
-
-  @override
-  State<_Litiges> createState() => _LitigesState();
-}
-
-class _LitigesState extends State<_Litiges> {
-  static const _first = 4;
-  bool _all = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final cases = [
-      for (final resa in widget.reservations)
-        for (final item in casOuverts(resa)) (resa, item),
-    ];
-    final shown = _all ? cases : cases.take(_first).toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const TitreBloc('À examiner', taille: 34),
-        const SizedBox(height: 22),
-        Grille(
-          min: 380,
-          max: 2,
-          gap: 26,
-          children: [
-            for (final (i, (resa, item)) in shown.indexed)
-              _Epingle(resa, item, seed: 20 + i, seule: shown.length == 1),
-          ],
-        ),
-        if (cases.length > shown.length) ...[
-          const SizedBox(height: 20),
-          PaperButton(
-            label: 'Afficher les ${cases.length} dossiers',
-            icon: Icons.expand_more_rounded,
-            tone: PaperTone.paper,
-            onPressed: () => setState(() => _all = true),
-          ),
-        ],
-        const SizedBox(height: 22),
-      ],
-    );
-  }
-}
-
-class _Epingle extends StatelessWidget {
-  const _Epingle(
-    this.resa,
-    this.cas, {
-    required this.seed,
-    required this.seule,
-  });
-
-  final Resa resa;
-  final _Cas cas;
-  final int seed;
-
-  /// Seule sur la ligne, la feuille a toute la largeur.
-  final bool seule;
+/// Les demandes ont leurs pages : ici, un simple renvoi vers elles.
+class _Renvoi extends StatelessWidget {
+  const _Renvoi();
 
   @override
   Widget build(BuildContext context) {
     final espace = EspaceAdmin.instance;
-    final passenger = espace.nomDe(
-      resa.passagerId,
-      secours: texteOu(resa.passagerEmail, 'un passager'),
-    );
-    final driver = espace.nomDe(
-      resa.conducteurId,
-      secours: texteOu(resa.conducteurEmail, 'un conducteur'),
-    );
-    final story = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(cas.label, style: TripsType.display(27, height: 1.05)),
-        const SizedBox(height: 5),
-        Text(
-          cas.le == null ? 'Non daté' : 'Ouvert le ${horodate(cas.le)}',
-          style: const TextStyle(color: TripsColors.inkSoft, fontSize: 14.5),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          cas.commentaire.isEmpty
-              ? 'Aucune précision n’a été écrite.'
-              : insecable('« ${cas.commentaire} »'),
-          style: const TextStyle(fontSize: 17, height: 1.5),
-        ),
-      ],
-    );
-    final facts = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        CelluleTexte(
-          resa.route,
-          detail: '${majuscule(resa.quand)}, n° ${resa.numero}',
-        ),
-        const SizedBox(height: 12),
-        CelluleTexte(
-          '$passenger avec $driver',
-          detail:
-              '${pluriel(resa.places, 'place')}, ${montant(resa.total)}, '
-              '${resa.etat.label.toLowerCase()}',
-        ),
-      ],
-    );
-    return PaperSheet(
-      color: TripsColors.kraftSoft,
-      pin: true,
-      seed: seed,
-      angle: seule ? 0 : (seed.isEven ? -.006 : .006),
-      padding: const EdgeInsets.fromLTRB(26, 32, 26, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          DeuxColonnes(sous: 640, gap: 18, gauche: story, droite: facts),
-          const SizedBox(height: 20),
-          ValueListenableBuilder(
-            valueListenable: adminOccupe,
-            builder: (context, busy, _) => Wrap(
-              spacing: 18,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                PaperButton(
-                  label: 'Marquer comme traité',
-                  icon: Icons.check_rounded,
-                  tone: PaperTone.forest,
-                  loading: busy == resa.id,
-                  onPressed: busy.isEmpty
-                      ? () => _traiter(context, resa, cas)
-                      : null,
-                ),
-                CutLink(
-                  label: 'Ouvrir la réservation',
-                  onTap: () => ouvrirReservation(context, resa.id),
-                ),
-              ],
+    final open = [
+      for (final (type, tab) in const [
+        (TypeDemande.reclamation, OngletAdmin.reclamations),
+        (TypeDemande.probleme, OngletAdmin.problemes),
+        (TypeDemande.remboursement, OngletAdmin.remboursements),
+      ])
+        if (espace.ouvertes(type) case final count when count > 0)
+          (type, tab, count),
+    ];
+    return NoteScotchee(
+      ton: NoteTon.attente,
+      ruban: false,
+      icone: Icons.flag_outlined,
+      titre: 'Des demandes attendent une réponse',
+      texte: open
+          .map(
+            (item) => pluriel(
+              item.$3,
+              item.$1.label.toLowerCase(),
+              plusieurs: item.$1.pluriel.toLowerCase(),
             ),
-          ),
+          )
+          .join(', '),
+      action: Wrap(
+        spacing: 16,
+        runSpacing: 8,
+        children: [
+          for (final (type, tab, _) in open)
+            CutLink(
+              label: 'Ouvrir les ${type.pluriel.toLowerCase()}',
+              onTap: () => ongletAdmin.value = tab,
+            ),
         ],
       ),
     );
@@ -350,127 +247,87 @@ class _Epingle extends StatelessWidget {
 // Décisions
 // -----------------------------------------------------------------------------
 
-/// Les dossiers que l'équipe peut ouvrir : le champ, l'action gardée dans
-/// l'historique, et les mots de chacun.
-const _ouvertures = [
-  (
-    champ: 'signalement',
-    action: 'signal',
-    icone: Icons.flag_outlined,
-    label: 'Signaler un problème',
-    titre: 'Signaler un problème ?',
-    texte: 'La réservation rejoint les dossiers à examiner.',
-    fait: 'Signalement enregistré.',
-  ),
-  (
-    champ: 'reclamation',
-    action: 'claim',
-    icone: Icons.forum_outlined,
-    label: 'Enregistrer une réclamation',
-    titre: 'Enregistrer une réclamation ?',
-    texte:
-        'Notez ce que la personne demande. La réservation rejoint les '
-        'dossiers à examiner.',
-    fait: 'Réclamation enregistrée.',
-  ),
-  (
-    champ: 'refundRequest',
-    action: 'refund',
-    icone: Icons.undo_rounded,
-    label: 'Demander un remboursement',
-    titre: 'Demander un remboursement ?',
-    texte:
-        'Trips n’encaisse aucun paiement : cette demande est une trace à '
-        'suivre, elle ne transfère pas d’argent.',
-    fait: 'Demande de remboursement enregistrée.',
-  ),
-];
-
-List<ActionLigne> _actions(BuildContext context, Resa resa) {
-  final open = {for (final item in casOuverts(resa)) item.champ};
+/// Voir le profil du passager et du conducteur.
+List<ActionLigne> _profils(BuildContext context, Resa resa) {
+  final espace = EspaceAdmin.instance;
   return [
-    for (final item in casOuverts(resa))
+    if (espace.compte(resa.passagerId) != null)
       ActionLigne(
-        Icons.check_rounded,
-        'Traité : ${item.label.toLowerCase()}',
-        () => _traiter(context, resa, item),
+        Icons.person_outline_rounded,
+        'Voir le profil du passager',
+        () => ouvrirCompte(context, resa.passagerId),
       ),
-    for (final item in _ouvertures)
-      if (!open.contains(item.champ))
-        ActionLigne(item.icone, item.label, () async {
-          final comment = await demanderMotif(
-            context,
-            titre: item.titre,
-            texte: item.texte,
-            action: 'Enregistrer',
-            label: 'Précision',
-            facultatif: true,
-            danger: false,
-          );
-          if (comment == null || !context.mounted) return;
-          await executerSur(context, resa.id, () {
-            final now = Timestamp.now();
-            final uid = TripsSession.instance.uid;
-            return _document(resa).update({
-              item.champ: {
-                'statut': 'a_traiter',
-                'commentaire': comment,
-                'createdAt': now,
-                'adminUid': uid,
-              },
-              'adminHistory': FieldValue.arrayUnion([
-                {
-                  'action': item.action,
-                  'date': now,
-                  'adminUid': uid,
-                  'commentaire': comment,
-                },
-              ]),
-            });
-          }, succes: item.fait);
-        }),
-    if (resa.active)
+    if (espace.compte(resa.conducteurId) != null)
       ActionLigne(
-        Icons.event_busy_outlined,
-        'Annuler la réservation',
-        () => _annuler(context, resa),
-        danger: true,
+        Icons.badge_outlined,
+        'Voir le profil du conducteur',
+        () => ouvrirCompte(context, resa.conducteurId),
       ),
   ];
 }
 
-DocumentReference<Map<String, dynamic>> _document(Resa resa) =>
-    Base.firestore.collection('reservations').doc(resa.id);
+List<ActionLigne> _actions(BuildContext context, Resa resa) => [
+  if (resa.active)
+    ActionLigne(
+      Icons.forward_to_inbox_outlined,
+      'Envoyer un rappel par e-mail',
+      () => _rappeler(context, resa),
+    ),
+  for (final type in TypeDemande.values)
+    ActionLigne(
+      switch (type) {
+        TypeDemande.reclamation => Icons.forum_outlined,
+        TypeDemande.probleme => Icons.report_problem_outlined,
+        TypeDemande.remboursement => Icons.undo_rounded,
+      },
+      switch (type) {
+        TypeDemande.reclamation => 'Enregistrer une réclamation',
+        TypeDemande.probleme => 'Signaler un problème',
+        TypeDemande.remboursement => 'Demander un remboursement',
+      },
+      () => nouvelleDemande(context, type, resa: resa),
+    ),
+  if (resa.active)
+    ActionLigne(
+      Icons.event_busy_outlined,
+      'Annuler la réservation',
+      () => _annuler(context, resa),
+      danger: true,
+    ),
+];
 
-Future<void> _traiter(BuildContext context, Resa resa, _Cas cas) async {
-  final comment = await demanderMotif(
+/// Rappelle leur voyage au passager et au conducteur, par e-mail.
+Future<void> _rappeler(BuildContext context, Resa resa) async {
+  final espace = EspaceAdmin.instance;
+  final passenger = espace.nomDe(resa.passagerId, secours: '');
+  final driver = espace.nomDe(resa.conducteurId, secours: '');
+  final to = [
+    if (resa.passagerEmail.isNotEmpty) resa.passagerEmail,
+    if (resa.conducteurEmail.isNotEmpty) resa.conducteurEmail,
+  ];
+  final last = dateDe(resa.data['rappel_envoye_le']);
+  final sure = await confirmer(
     context,
-    titre: 'Classer ce dossier ?',
-    texte:
-        '${cas.label}, ${resa.route}. Il quitte les dossiers à examiner et '
-        'reste dans l’historique de la réservation.',
-    action: 'Marquer comme traité',
-    label: 'Ce qui a été fait',
-    facultatif: true,
-    danger: false,
+    titre: 'Envoyer un rappel ?',
+    texte: to.isEmpty
+        ? 'Aucune adresse e-mail n’est connue pour cette réservation.'
+        : 'Un e-mail rappelant le voyage ${resa.route}, ${resa.quand}, part '
+              'à ${to.join(' et ')}.'
+              '${last == null ? '' : ' Un rappel a déjà été envoyé le ${horodate(last)}.'}',
+    action: 'Envoyer le rappel',
   );
-  if (comment == null || !context.mounted) return;
+  if (!sure || to.isEmpty || !context.mounted) return;
   await executerSur(
     context,
     resa.id,
-    () => _document(resa).update({
-      '${cas.champ}.statut': 'traite',
-      'adminHistory': FieldValue.arrayUnion([
-        {
-          'action': 'traite',
-          'cas': cas.champ,
-          'date': Timestamp.now(),
-          'adminUid': TripsSession.instance.uid,
-          'commentaire': comment,
-        },
-      ]),
-    }),
-    succes: 'Dossier traité.',
+    () => AdminService().rappelerVoyage(
+      resa: resa,
+      adminId: TripsSession.instance.uid,
+      passager: passenger,
+      conducteur: driver,
+      trajet: espace.trajetDe(resa.trajetId),
+    ),
+    succes: 'Rappel envoyé à ${to.join(' et ')}.',
   );
 }
 
@@ -492,7 +349,7 @@ Future<void> _annuler(BuildContext context, Resa resa) async {
     ],
   );
   if (reason == null || !context.mounted) return;
-  await executerSur(
+  final done = await executerSur(
     context,
     resa.id,
     () => TrajetService().annulerReservation(
@@ -502,6 +359,27 @@ Future<void> _annuler(BuildContext context, Resa resa) async {
     ),
     succes: 'Réservation annulée.',
   );
+  if (!done) return;
+  // Le passager et le conducteur sont prévenus. Un e-mail qui ne part pas
+  // n'annule pas la décision.
+  final to = [
+    if (resa.passagerEmail.isNotEmpty) resa.passagerEmail,
+    if (resa.conducteurEmail.isNotEmpty) resa.conducteurEmail,
+  ];
+  if (to.isEmpty) return;
+  try {
+    await AdminService().envoyerEmail(
+      a: to,
+      sujet: 'Réservation annulée : ${resa.route}',
+      texte:
+          'Bonjour,\n\nLa réservation n° ${resa.numero} pour le voyage '
+          '${resa.route} (${resa.quand}) a été annulée par l’équipe YaPlace.'
+          '\n\nMotif : $reason',
+      contexte: {'type': 'annulation', 'id_reservation': resa.id},
+    );
+  } on Object catch (error) {
+    debugPrint('E-mail d’annulation non déposé : $error');
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -537,7 +415,7 @@ class _Fiche extends StatelessWidget {
   final BuildContext page;
 
   static const _noms = {
-    'signalement': 'Signalement traité',
+    'signalement': 'Problème traité',
     'reclamation': 'Réclamation traitée',
     'refundRequest': 'Demande de remboursement traitée',
   };
@@ -549,6 +427,10 @@ class _Fiche extends StatelessWidget {
         'signal' => 'Problème signalé',
         'claim' => 'Réclamation enregistrée',
         'traite' => _noms[entry['cas']] ?? 'Dossier traité',
+        'reminder' => 'Rappel envoyé par e-mail',
+        'demande_reclamation' => 'Réclamation enregistrée',
+        'demande_probleme' => 'Problème signalé',
+        'demande_remboursement' => 'Remboursement demandé',
         final other => texteOu(majuscule(other), 'Décision'),
       };
 
@@ -573,7 +455,7 @@ class _Fiche extends StatelessWidget {
   Widget build(BuildContext context) {
     final espace = EspaceAdmin.instance;
     final trip = espace.trajetDe(resa.trajetId);
-    final cases = casOuverts(resa);
+    final cases = espace.demandesSur(resa.id);
     final passenger = espace.nomDe(
       resa.passagerId,
       secours: texteOu(resa.passagerEmail, 'le passager'),
@@ -592,12 +474,13 @@ class _Fiche extends StatelessWidget {
     return CorpsFeuille(
       titre: 'Réservation ${resa.numero}',
       actions: [
-        for (final action in _actions(page, resa))
+        for (final action in [..._profils(page, resa), ..._actions(page, resa)])
           PaperButton(
             label: action.label,
             icon: action.icone,
             tone: action.danger ? PaperTone.tomato : PaperTone.paper,
             loading: busy && action.danger,
+            // Les feuilles suivantes s'ouvrent par-dessus celle-ci.
             onPressed: busy ? null : action.onTap,
           ),
       ],
@@ -614,13 +497,20 @@ class _Fiche extends StatelessWidget {
         ],
         for (final item in cases) ...[
           NoteScotchee(
-            ton: NoteTon.attente,
+            ton: item.ouverte ? NoteTon.attente : NoteTon.info,
             ruban: false,
             icone: Icons.flag_outlined,
-            titre: '${item.label}, à examiner',
+            titre: '${item.type.label} : ${item.etape.label.toLowerCase()}',
             texte: texteOu(
               item.commentaire,
               'Aucune précision n’a été écrite.',
+            ),
+            action: CutLink(
+              label: 'Ouvrir le suivi',
+              onTap: () {
+                Navigator.of(context).pop();
+                ouvrirDemande(page, item.id);
+              },
             ),
           ),
           const SizedBox(height: 22),

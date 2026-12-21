@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/administrateur/admin_widgets.dart';
 import 'package:trips/controller/espace_admin.dart';
@@ -179,14 +178,10 @@ List<DecisionPrise> decisionsDe(Compte account) {
 class _Photos extends ChangeNotifier {
   _Photos(String uid) {
     _listener = VerificationService()
-        .documents(uid)
+        .photos(uid)
         .listen(
-          (snapshot) {
-            _images = {
-              for (final doc in snapshot.docs)
-                if (doc.data()['contenu'] case final Blob blob)
-                  doc.id: blob.bytes,
-            };
+          (images) {
+            _images = images;
             erreur = false;
             notifyListeners();
           },

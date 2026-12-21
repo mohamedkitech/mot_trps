@@ -41,6 +41,24 @@ class _TrajetsState extends State<Trajets> {
   /// Le trajet dont le départ ou l'arrivée est en cours d'enregistrement.
   String? _busy;
 
+  /// Redessine la page chaque minute : le bouton « Commencer le trajet »
+  /// s'active à l'heure du départ.
+  Timer? _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => SuiviEspace(
     builder: (context, espace) {
@@ -202,8 +220,12 @@ class _TrajetsState extends State<Trajets> {
           DateTime.now().add(const Duration(hours: 24)),
         ) ??
         true;
-    final startable =
-        trip.etat == EtatTrajet.ouvert || trip.etat == EtatTrajet.complet;
+    final startable = trip.enAttenteDeDepart;
+    // Le départ ne se donne qu'à l'heure prévue.
+    final time = trip.departLe;
+    final early = time != null && time.isAfter(DateTime.now());
+    final closable =
+        trip.etat == EtatTrajet.ouvert && !trip.heurePassee && !trip.cloture;
     return FeuilleDeRoute(
       trip,
       key: ValueKey(trip.id),
@@ -216,12 +238,31 @@ class _TrajetsState extends State<Trajets> {
       },
       actions: [
         if (startable)
+          Tooltip(
+            message: early
+                ? 'Disponible ${jourRelatif(time)} à ${heureMinute(time)}'
+                : '',
+            child: PaperButton(
+              label: early
+                  ? 'Commencer à ${heureMinute(time)}'
+                  : 'Commencer le trajet',
+              icon: early
+                  ? Icons.lock_clock_outlined
+                  : Icons.play_arrow_rounded,
+              tone: soon && !early ? PaperTone.tomato : PaperTone.paper,
+              loading: busy,
+              onPressed: _busy == null && !early
+                  ? () => unawaited(_start(trip))
+                  : null,
+            ),
+          ),
+        if (closable)
           PaperButton(
-            label: 'Commencer le trajet',
-            icon: Icons.play_arrow_rounded,
-            tone: soon ? PaperTone.tomato : PaperTone.paper,
+            label: 'Clôturer les réservations',
+            icon: Icons.lock_outline_rounded,
+            tone: PaperTone.paper,
             loading: busy,
-            onPressed: _busy == null ? () => unawaited(_start(trip)) : null,
+            onPressed: _busy == null ? () => unawaited(_close(trip)) : null,
           ),
         if (trip.enRoute)
           PaperButton(
@@ -238,7 +279,7 @@ class _TrajetsState extends State<Trajets> {
             icon: Icons.star_rounded,
             onPressed: () => unawaited(_rate(trip.id)),
           ),
-        if (riders.isNotEmpty)
+        if (riders.isNotEmpty && trip.actif)
           PaperButton(
             label: riders.length == 1
                 ? 'Écrire au passager'
@@ -283,8 +324,19 @@ class _TrajetsState extends State<Trajets> {
         icone: Icons.pause_circle_outline_rounded,
         titre: 'Vous ne pouvez pas partir pour l’instant',
         texte:
-            'L’équipe Trips a suspendu cette annonce. Le départ redeviendra '
+            'L’équipe YaPlace a suspendu cette annonce. Le départ redeviendra '
             'possible quand elle l’aura réactivée.',
+      );
+    }
+    if (trip.etat == EtatTrajet.cloture && !trip.heurePassee) {
+      return NoteScotchee(
+        ruban: false,
+        icone: Icons.lock_outline_rounded,
+        titre: 'Réservations clôturées',
+        texte:
+            'Vous partez avec ${trip.placesPrises == 0 ? 'personne à bord' : pluriel(trip.placesPrises, 'passager')}. '
+            'L’annonce n’est plus dans la recherche. Le départ se donne à '
+            '${trip.heure}.',
       );
     }
     if (trip.actif && !trip.enRoute && trip.heurePassee) {
@@ -304,17 +356,40 @@ class _TrajetsState extends State<Trajets> {
   // Départ et arrivée
   // ---------------------------------------------------------------------------
 
+  /// Le conducteur part avec les passagers qu'il a : plus de réservation.
+  Future<void> _close(Trajet trip) async {
+    final taken = trip.placesPrises;
+    final sure = await confirmer(
+      context,
+      titre: 'Clôturer les réservations ?',
+      texte:
+          '${taken == 0 ? 'Personne n’a réservé.' : '${pluriel(taken, 'place réservée', plusieurs: 'places réservées')} sur ${trip.placesTotal}.'} '
+          'L’annonce quitte la recherche et plus personne ne pourra réserver. '
+          'Vous partirez ${trip.quand}${taken == 0 ? '' : ' avec ${taken > 1 ? 'vos passagers' : 'votre passager'}'}. '
+          'Seule l’équipe pourra rouvrir l’annonce.',
+      action: 'Clôturer',
+    );
+    if (!sure || !mounted) return;
+    final done = await _save(
+      trip,
+      () => TrajetService().cloturerTrajet(
+        tripId: trip.id,
+        driverId: EspaceMembre.instance.uid,
+      ),
+    );
+    if (done && mounted) annoncer(context, 'Réservations clôturées.');
+  }
+
   Future<void> _start(Trajet trip) async {
-    if (!trip.heurePassee) {
-      final sure = await confirmer(
+    final departure = trip.departLe;
+    if (departure != null && departure.isAfter(DateTime.now())) {
+      annoncer(
         context,
-        titre: 'Partir maintenant ?',
-        texte:
-            'Le départ est prévu ${trip.quand}. Une fois commencé, le trajet '
-            'n’accepte plus de réservation.',
-        action: 'Commencer',
+        'Le trajet pourra commencer ${jourRelatif(departure)} à '
+        '${heureMinute(departure)}.',
+        erreur: true,
       );
-      if (!sure || !mounted) return;
+      return;
     }
     final done = await _save(
       trip,

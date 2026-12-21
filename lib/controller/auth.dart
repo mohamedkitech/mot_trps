@@ -55,7 +55,7 @@ class AuthService {
     if (!profile.exists || data == null) {
       await _auth.signOut();
       throw StateError(
-        'Aucun profil Trips n’est associé à ce compte. Créez un compte avant de vous connecter.',
+        'Aucun profil YaPlace n’est associé à ce compte. Créez un compte avant de vous connecter.',
       );
     }
 
@@ -67,7 +67,7 @@ class AuthService {
       throw StateError(
         accountStatus == 'deleted'
             ? 'Ce compte a été supprimé.'
-            : 'Ce compte est suspendu. Contactez l’assistance Trips.',
+            : 'Ce compte est suspendu. Contactez l’assistance YaPlace.',
       );
     }
 
@@ -197,7 +197,7 @@ class AuthService {
     final data = userDocument.data();
     if (!userDocument.exists || data == null) {
       throw StateError(
-        'Le profil Trips associé à cette session est introuvable.',
+        'Le profil YaPlace associé à cette session est introuvable.',
       );
     }
     await userReference.set({

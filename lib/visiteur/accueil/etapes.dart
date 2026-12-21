@@ -9,7 +9,7 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/visiteur/accueil/monde.dart';
 
-/// Les quatre gestes d'un voyage avec Trips. Chacun a sa ville.
+/// Les quatre gestes d'un voyage avec YaPlace. Chacun a sa ville.
 class Etape {
   const Etape(this.titre, this.texte, this.maquette);
 

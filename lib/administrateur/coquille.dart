@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/administrateur/admin_widgets.dart';
+import 'package:trips/controller/admin_service.dart';
 import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/session.dart';
 import 'package:trips/dashboard/app_drawer.dart';
@@ -19,6 +20,11 @@ const _tabs = [
     'Réservations',
     Icons.confirmation_number_outlined,
   ),
+  (OngletAdmin.reclamations, 'Réclamations', Icons.forum_outlined),
+  (OngletAdmin.problemes, 'Problèmes', Icons.report_problem_outlined),
+  (OngletAdmin.remboursements, 'Remboursements', Icons.undo_rounded),
+  (OngletAdmin.voitures, 'Voitures', Icons.directions_car_outlined),
+  (OngletAdmin.avis, 'Avis', Icons.star_outline_rounded),
   (OngletAdmin.villes, 'Villes', Icons.location_city_outlined),
 ];
 
@@ -264,7 +270,16 @@ class _Volet extends StatelessWidget {
 
   static int _pending(OngletAdmin tab) => switch (tab) {
     OngletAdmin.dossiers => EspaceAdmin.instance.dossiersEnAttente.length,
-    OngletAdmin.reservations => EspaceAdmin.instance.litiges.length,
+    OngletAdmin.reclamations => EspaceAdmin.instance.ouvertes(
+      TypeDemande.reclamation,
+    ),
+    OngletAdmin.problemes => EspaceAdmin.instance.ouvertes(
+      TypeDemande.probleme,
+    ),
+    OngletAdmin.remboursements => EspaceAdmin.instance.ouvertes(
+      TypeDemande.remboursement,
+    ),
+    OngletAdmin.voitures => EspaceAdmin.instance.voituresAVerifier.length,
     _ => 0,
   };
 }

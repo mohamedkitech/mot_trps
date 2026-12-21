@@ -96,6 +96,7 @@ class _TrajetsAdminState extends State<TrajetsAdmin> {
                 switch (state) {
                   EtatTrajet.ouvert => 'Places libres',
                   EtatTrajet.complet => 'Complets',
+                  EtatTrajet.cloture => 'Clôturés',
                   EtatTrajet.enRoute => 'En route',
                   EtatTrajet.termine => 'Terminés',
                   EtatTrajet.suspendu => 'Suspendus',
@@ -176,9 +177,7 @@ class _TrajetsAdminState extends State<TrajetsAdmin> {
 }
 
 /// L'heure du départ est passée et le conducteur n'a rien commencé.
-bool _enRetard(Trajet trip) =>
-    trip.heurePassee &&
-    (trip.etat == EtatTrajet.ouvert || trip.etat == EtatTrajet.complet);
+bool _enRetard(Trajet trip) => trip.heurePassee && trip.enAttenteDeDepart;
 
 // -----------------------------------------------------------------------------
 // Pièces communes aux registres des trajets et des réservations
@@ -403,9 +402,18 @@ class Historique extends StatelessWidget {
 
 /// Ce que l'équipe peut faire d'un trajet dans son état actuel.
 List<ActionLigne> _actions(BuildContext context, Trajet trip) {
-  final open =
-      trip.etat == EtatTrajet.ouvert || trip.etat == EtatTrajet.complet;
+  final open = trip.enAttenteDeDepart;
   return [
+    if (open && trip.placesLibres > 0)
+      ActionLigne(
+        Icons.event_seat_outlined,
+        'Diminuer les places',
+        () => montrerFeuille<void>(
+          context,
+          label: 'les places',
+          builder: (_) => _Places(trip, page: context),
+        ),
+      ),
     if (open) ...[
       ActionLigne(
         Icons.edit_outlined,
@@ -422,6 +430,12 @@ List<ActionLigne> _actions(BuildContext context, Trajet trip) {
         () => _suspendre(context, trip, suspendre: true),
       ),
     ],
+    if (trip.cloture && trip.actif && !trip.enRoute)
+      ActionLigne(
+        Icons.lock_open_rounded,
+        'Rouvrir les réservations',
+        () => _rouvrir(context, trip),
+      ),
     if (trip.suspendu && trip.actif && !trip.enRoute)
       ActionLigne(
         Icons.play_circle_outline_rounded,
@@ -495,6 +509,28 @@ Future<void> _suspendre(
   );
 }
 
+Future<void> _rouvrir(BuildContext context, Trajet trip) async {
+  final sure = await confirmer(
+    context,
+    titre: 'Rouvrir les réservations ?',
+    texte:
+        'Le conducteur avait clôturé cette annonce. Elle revient dans la '
+        'recherche avec ses places libres.',
+    action: 'Rouvrir',
+  );
+  if (!sure || !context.mounted) return;
+  await executerSur(
+    context,
+    trip.id,
+    () => _document(trip).update({
+      'statut_annonce.cloture': false,
+      'date_modification': FieldValue.serverTimestamp(),
+      'adminHistory': FieldValue.arrayUnion([_entree('reopen')]),
+    }),
+    succes: 'Réservations rouvertes.',
+  );
+}
+
 Future<void> _annuler(BuildContext context, Trajet trip) async {
   final bookings = EspaceAdmin.instance
       .reservationsDe(trip.id)
@@ -533,6 +569,109 @@ Future<void> _annuler(BuildContext context, Trajet trip) async {
         ? 'Trajet annulé.'
         : 'Trajet annulé, avec ${pluriel(bookings, 'réservation')}.',
   );
+}
+
+/// Retirer des places libres d'une annonce. Les réservations faites restent.
+class _Places extends StatefulWidget {
+  const _Places(this.trajet, {required this.page});
+
+  final Trajet trajet;
+  final BuildContext page;
+
+  @override
+  State<_Places> createState() => _PlacesState();
+}
+
+class _PlacesState extends State<_Places> {
+  late int _free = widget.trajet.placesLibres - 1;
+  final _reason = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final trip = widget.trajet;
+    setState(() => _busy = true);
+    final done = await executerSur(
+      widget.page,
+      trip.id,
+      () => TrajetService().reduirePlaces(
+        tripId: trip.id,
+        adminId: TripsSession.instance.uid,
+        placesLibres: _free,
+        motif: _reason.text,
+      ),
+      succes: _free == 0
+          ? 'Plus aucune place libre : le trajet est complet.'
+          : 'Il reste ${pluriel(_free, 'place libre', plusieurs: 'places libres')}.',
+    );
+    if (!mounted) return;
+    if (done) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trip = widget.trajet;
+    return CorpsFeuille(
+      titre: 'Diminuer les places',
+      texte:
+          '${trip.route}, ${trip.quand}. ${pluriel(trip.placesPrises, 'place réservée', plusieurs: 'places réservées')} '
+          '(elles ne changent pas), ${pluriel(trip.placesLibres, 'place libre', plusieurs: 'places libres')} '
+          'aujourd’hui.',
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('Retour'),
+        ),
+        PaperButton(
+          label: 'Enregistrer',
+          tone: PaperTone.forest,
+          loading: _busy,
+          onPressed: _busy ? null : _save,
+        ),
+      ],
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Places libres après la modification',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+            ),
+            PaperStepper(
+              label: 'places libres',
+              value: _free,
+              min: 0,
+              max: trip.placesLibres - 1,
+              onChanged: (value) => setState(() => _free = value),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Sieges(
+          prises: trip.placesPrises,
+          total: trip.placesPrises + _free,
+          taille: 22,
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          controller: _reason,
+          enabled: !_busy,
+          maxLength: 200,
+          decoration: const InputDecoration(labelText: 'Motif (facultatif)'),
+        ),
+      ],
+    );
+  }
 }
 
 /// Corriger le prix ou la plaque d'une annonce.
@@ -689,6 +828,8 @@ class _Fiche extends StatelessWidget {
         'suspend' => 'Trajet suspendu',
         'reactivate' => 'Trajet remis en ligne',
         'edit' => 'Annonce corrigée',
+        'seats' => 'Places diminuées',
+        'reopen' => 'Réservations rouvertes',
         final other => texteOu(majuscule(other), 'Décision'),
       };
 
@@ -762,6 +903,16 @@ class _Fiche extends StatelessWidget {
             icone: Icons.event_busy_outlined,
             titre: 'Trajet annulé',
             texte: reason.isEmpty ? 'Aucun motif n’a été noté.' : reason,
+          ),
+          const SizedBox(height: 22),
+        ] else if (trip.etat == EtatTrajet.cloture) ...[
+          const NoteScotchee(
+            ruban: false,
+            icone: Icons.lock_clock_outlined,
+            titre: 'Réservations clôturées par le conducteur',
+            texte:
+                'Il part avec les passagers qui ont déjà réservé. L’annonce '
+                'n’apparaît plus dans la recherche.',
           ),
           const SizedBox(height: 22),
         ] else if (trip.etat == EtatTrajet.suspendu) ...[

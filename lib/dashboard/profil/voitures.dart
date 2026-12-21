@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/controller/base.dart';
@@ -289,6 +290,7 @@ class _CarteVoitureState extends State<_CarteVoiture> {
                               const SizedBox(height: 6),
                               Text(
                                 [
+                                  if (car.type case final type?) type.nom,
                                   if (car.couleur.isNotEmpty)
                                     majuscule(car.couleur),
                                   pluriel(car.places, 'place'),
@@ -309,7 +311,43 @@ class _CarteVoitureState extends State<_CarteVoiture> {
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: PaperTag(
+                      car.controle == EtatVoiture.attente
+                          ? 'En cours de vérification'
+                          : car.controle.label,
+                      tone: switch (car.controle) {
+                        EtatVoiture.attente => TagTone.kraft,
+                        EtatVoiture.verifiee => TagTone.sage,
+                        EtatVoiture.refusee => TagTone.tomato,
+                      },
+                      icon: car.verifiee ? Icons.verified_rounded : null,
+                    ),
+                  ),
+                  if (car.controle == EtatVoiture.refusee) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      texteOu(
+                        car.motifRefus,
+                        'Corrigez la voiture : elle sera de nouveau vérifiée.',
+                      ),
+                      style: const TextStyle(
+                        color: TripsColors.danger,
+                        fontSize: 14.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                  if (car.type == null) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Précisez le type de cette voiture.',
+                      style: TextStyle(color: TripsColors.muted, fontSize: 14),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
@@ -435,7 +473,9 @@ class _FeuilleVoitureState extends State<_FeuilleVoiture> {
   late final _plate = TextEditingController(
     text: widget.car?.immatriculation ?? '',
   );
-  late int _seats = widget.car?.places ?? 4;
+
+  /// Le type fixe le nombre de places : le conducteur ne le choisit pas.
+  late TypeVoiture? _type = widget.car?.type;
   bool _saving = false;
   String? _error;
 
@@ -449,6 +489,11 @@ class _FeuilleVoitureState extends State<_FeuilleVoiture> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    final type = _type;
+    if (type == null) {
+      setState(() => _error = 'Choisissez le type de la voiture.');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -458,12 +503,18 @@ class _FeuilleVoitureState extends State<_FeuilleVoiture> {
       'nom': _name.text.trim(),
       'couleur': _color.text.trim(),
       'immatriculation': _plate.text.trim().toUpperCase(),
-      'places': _seats,
+      // [nom_type, nbre_place]
+      'type': type.valeur,
+      'places': type.places,
+      // Toute modification repasse par le contrôle de l'équipe.
+      'statut_verification': 'en_attente',
     };
     try {
       final cars = Base.firestore.collection('voitures');
       final id = widget.car?.id;
-      id == null ? await cars.add(data) : await cars.doc(id).update(data);
+      id == null
+          ? await cars.add({...data, 'createdAt': FieldValue.serverTimestamp()})
+          : await cars.doc(id).update(data);
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -494,7 +545,7 @@ class _FeuilleVoitureState extends State<_FeuilleVoiture> {
         VoiturePapier(
           couleur: papierDe(_color.text),
           hauteur: 138,
-          places: _seats,
+          places: _type?.places ?? 1,
         ),
         const SizedBox(height: 24),
         TextFormField(
@@ -543,26 +594,45 @@ class _FeuilleVoitureState extends State<_FeuilleVoiture> {
           ],
         ),
         const SizedBox(height: 22),
-        Row(
+        const Text(
+          'Type de voiture',
+          style: TextStyle(
+            color: TripsColors.ink,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Le nombre de places passagers dépend du type : il est fixé par '
+          'YaPlace.',
+          style: TextStyle(color: TripsColors.muted, fontSize: 14.5),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
-            const Expanded(
-              child: Text(
-                'Places pour les passagers',
-                style: TextStyle(
-                  color: TripsColors.ink,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
+            for (final type in TypeVoiture.tous)
+              PaperChoice(
+                label: '${type.nom} · ${pluriel(type.places, 'place')}',
+                selected: _type == type,
+                onTap: _saving
+                    ? null
+                    : () => setState(() {
+                        _type = type;
+                        _error = null;
+                      }),
               ),
-            ),
-            PaperStepper(
-              label: 'places',
-              value: _seats,
-              max: 12,
-              onChanged: (value) => setState(() => _seats = value),
-            ),
           ],
         ),
+        if (widget.car != null) ...[
+          const SizedBox(height: 14),
+          const Text(
+            'Une voiture modifiée repasse par le contrôle de l’équipe.',
+            style: TextStyle(color: TripsColors.muted, fontSize: 14),
+          ),
+        ],
         if (_error case final error?) ...[
           const SizedBox(height: 20),
           NoteScotchee(texte: error, ton: NoteTon.alerte, ruban: false),

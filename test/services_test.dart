@@ -7,6 +7,21 @@ import 'package:trips/controller/message_service.dart';
 import 'package:trips/controller/trajet_service.dart';
 import 'package:trips/controller/verification_service.dart';
 
+/// Storage en mémoire.
+class _Depot implements DepotDocuments {
+  final fichiers = <String, Uint8List>{};
+
+  @override
+  Future<String> deposer(String uid, String cle, Uint8List contenu) async {
+    final path = 'verifications/$uid/$cle';
+    fichiers[path] = contenu;
+    return path;
+  }
+
+  @override
+  Future<Uint8List?> lire(String chemin) async => fichiers[chemin];
+}
+
 void main() {
   late FakeFirebaseFirestore db;
 
@@ -137,7 +152,7 @@ void main() {
     );
 
     test('la validation exige tous les contrôles', () async {
-      final service = VerificationService(firestore: db);
+      final service = VerificationService(firestore: db, depot: _Depot());
       await db.doc('users/u1').set({'name': 'Awa Kone', 'phoneVerified': true});
       await service.soumettreIdentite(
         uid: 'u1',
@@ -145,6 +160,14 @@ void main() {
         images: images,
       );
       expect((await read('verifications/u1'))['numero_piece'], 'AB12345');
+      // La photo est dans Storage ; Firestore n'en garde que le chemin.
+      final recto = await read('verifications/u1/documents/piece_recto');
+      expect(recto['chemin'], 'verifications/u1/piece_recto');
+      expect(recto.containsKey('contenu'), isFalse);
+      expect(
+        (await service.photos('u1').first).keys,
+        containsAll(['piece_recto', 'selfie']),
+      );
       Future<void> approve() => service.deciderIdentite(
         uid: 'u1',
         adminId: 'admin',
@@ -170,7 +193,7 @@ void main() {
     });
 
     test('une nouvelle soumission efface les contrôles', () async {
-      final service = VerificationService(firestore: db);
+      final service = VerificationService(firestore: db, depot: _Depot());
       await db.doc('verifications/u1').set({
         'controle_identite': {'selfie': 'valide'},
       });

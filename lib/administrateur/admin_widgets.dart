@@ -17,7 +17,19 @@ import 'package:trips/widgets/trips_motion.dart';
 /// registre, fiches et décisions motivées.
 
 /// Les pages du bureau.
-enum OngletAdmin { bureau, comptes, dossiers, trajets, reservations, villes }
+enum OngletAdmin {
+  bureau,
+  comptes,
+  dossiers,
+  trajets,
+  reservations,
+  reclamations,
+  problemes,
+  remboursements,
+  voitures,
+  avis,
+  villes,
+}
 
 /// La page ouverte. La changer suffit pour naviguer d'un registre à l'autre.
 final ongletAdmin = ValueNotifier(OngletAdmin.bureau);

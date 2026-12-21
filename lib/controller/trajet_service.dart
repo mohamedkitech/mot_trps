@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trips/controller/base.dart';
+import 'package:trips/controller/formats.dart';
+import 'package:trips/controller/modeles.dart';
 
 /// Cycle de vie d'un trajet : publié → commencé → terminé, ou annulé.
 ///
@@ -37,6 +39,13 @@ class TrajetService {
         throw StateError('Ce trajet est suspendu par l’administration.');
       }
       if (trajetEstCommence(status)) return;
+      final departure = Trajet(tripId, data).departLe;
+      if (departure != null && departure.isAfter(DateTime.now())) {
+        throw StateError(
+          'Le trajet ne peut commencer qu’à l’heure du départ, '
+          '${heureMinute(departure)}.',
+        );
+      }
       transaction.update(reference, {
         'statut_annonce': {
           ..._asMap(status),
@@ -46,6 +55,79 @@ class TrajetService {
           'commencer': true,
         },
         'commence_le': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  /// Le conducteur clôture son annonce : il part avec les passagers qui ont
+  /// déjà réservé. L'annonce quitte la recherche et n'accepte plus de
+  /// réservation ; le départ reste à l'heure prévue.
+  Future<void> cloturerTrajet({
+    required String tripId,
+    required String driverId,
+  }) async {
+    final reference = _trips.doc(tripId);
+    await _firestore.runTransaction((transaction) async {
+      final data = (await transaction.get(reference)).data();
+      _checkDriver(data, driverId);
+      final status = data!['statut_annonce'];
+      if (trajetEstAnnule(status)) throw StateError('Ce trajet a été annulé.');
+      if (trajetEstTermine(status)) {
+        throw StateError('Ce trajet est déjà terminé.');
+      }
+      if (trajetEstCommence(status)) {
+        throw StateError('Ce trajet a déjà commencé.');
+      }
+      if (trajetEstSuspendu(status)) {
+        throw StateError('Ce trajet est suspendu par l’administration.');
+      }
+      if (trajetEstCloture(status)) return;
+      transaction.update(reference, {
+        'statut_annonce': {..._asMap(status), 'cloture': true},
+        'cloture_le': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  /// L'administration retire des places libres d'une annonce. Les places déjà
+  /// réservées ne changent pas.
+  Future<void> reduirePlaces({
+    required String tripId,
+    required String adminId,
+    required int placesLibres,
+    String motif = '',
+  }) async {
+    final reference = _trips.doc(tripId);
+    await _firestore.runTransaction((transaction) async {
+      await _checkAdmin(transaction, adminId);
+      final data = (await transaction.get(reference)).data();
+      if (data == null) throw StateError('Ce trajet n’existe plus.');
+      final trip = Trajet(tripId, data);
+      if (!trip.actif || trip.enRoute) {
+        throw StateError(
+          'Ce trajet ne prend plus de réservation : '
+          '${trip.etat.label.toLowerCase()}.',
+        );
+      }
+      if (placesLibres < 0 || placesLibres >= trip.placesLibres) {
+        throw StateError(
+          'Choisissez moins de places libres qu’aujourd’hui '
+          '(${trip.placesLibres}).',
+        );
+      }
+      transaction.update(reference, {
+        'voiture.nb_places': placesLibres,
+        'date_modification': FieldValue.serverTimestamp(),
+        'adminHistory': FieldValue.arrayUnion([
+          {
+            'action': 'seats',
+            'date': Timestamp.now(),
+            'adminUid': adminId,
+            'commentaire':
+                'Places libres : ${trip.placesLibres}, puis $placesLibres.'
+                '${motif.trim().isEmpty ? '' : ' ${motif.trim()}'}',
+          },
+        ]),
       });
     });
   }
@@ -202,7 +284,7 @@ class TrajetService {
         : (await transaction.get(_firestore.collection('users').doc(adminId)))
               .data();
     if (!roleEstAdmin(profile?['role'])) {
-      throw StateError('Seul un administrateur peut effectuer une annulation.');
+      throw StateError('Cette action est réservée aux administrateurs.');
     }
   }
 
@@ -221,6 +303,9 @@ bool roleEstAdmin(dynamic role) {
 
 bool trajetEstCommence(dynamic status) =>
     status is Map && status['commencer'] == true;
+
+bool trajetEstCloture(dynamic status) =>
+    status is Map && status['cloture'] == true;
 
 bool trajetEstSuspendu(dynamic status) =>
     status is Map && status['suspendu'] == true;

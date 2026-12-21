@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/administrateur/admin_widgets.dart';
 import 'package:trips/administrateur/croissance_utilisateurs.dart';
+import 'package:trips/controller/admin_service.dart';
 import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
@@ -29,6 +30,7 @@ class BureauAdmin extends StatelessWidget {
         FluxAdmin.reservations,
         FluxAdmin.avis,
         FluxAdmin.dossiers,
+        FluxAdmin.demandes,
       ],
       texte: (espace) {
         final files = espace.dossiersEnAttente.length;
@@ -161,8 +163,14 @@ class _ATraiter extends StatelessWidget {
           _Pile(
             titre: 'Réservations signalées',
             compte: cases.length,
-            lien: 'Ouvrir les réservations',
-            onTap: () => BureauAdmin._open(OngletAdmin.reservations),
+            lien: 'Ouvrir les demandes',
+            onTap: () => BureauAdmin._open(switch (espace) {
+              _ when espace.ouvertes(TypeDemande.reclamation) > 0 =>
+                OngletAdmin.reclamations,
+              _ when espace.ouvertes(TypeDemande.probleme) > 0 =>
+                OngletAdmin.problemes,
+              _ => OngletAdmin.remboursements,
+            }),
             lignes: [
               for (final resa in cases.take(4))
                 _Ligne(
@@ -173,7 +181,8 @@ class _ATraiter extends StatelessWidget {
                   ),
                   titre: resa.route,
                   texte:
-                      '${casOuverts(resa).map((item) => item.label).join(', ')}'
+                      '${{for (final item in espace.demandesSur(resa.id))
+                        if (item.ouverte) item.type.label}.join(', ')}'
                       ' · ${espace.nomDe(resa.passagerId, secours: resa.passagerEmail)}',
                 ),
             ],

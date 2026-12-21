@@ -62,6 +62,9 @@ DateTime? _departDe(Map<String, dynamic> data) {
 enum EtatTrajet {
   ouvert('Places libres'),
   complet('Complet'),
+
+  /// Le conducteur part avec les passagers qu'il a déjà : plus de réservation.
+  cloture('Clôturé'),
   enRoute('En route'),
   termine('Terminé'),
   suspendu('Suspendu'),
@@ -133,7 +136,15 @@ class Trajet with _Itineraire {
   bool get annule => trajetEstAnnule(_statut);
   bool get termine => trajetEstTermine(_statut);
   bool get suspendu => trajetEstSuspendu(_statut);
+  bool get cloture => trajetEstCloture(_statut);
   bool get enRoute => etat == EtatTrajet.enRoute;
+
+  /// Pas encore parti, ni annulé, ni suspendu : le conducteur peut le
+  /// commencer à l'heure du départ.
+  bool get enAttenteDeDepart =>
+      etat == EtatTrajet.ouvert ||
+      etat == EtatTrajet.complet ||
+      etat == EtatTrajet.cloture;
 
   EtatTrajet get etat => annule
       ? EtatTrajet.annule
@@ -145,6 +156,8 @@ class Trajet with _Itineraire {
       ? EtatTrajet.suspendu
       : placesLibres <= 0
       ? EtatTrajet.complet
+      : cloture
+      ? EtatTrajet.cloture
       : EtatTrajet.ouvert;
 
   /// À venir ou en cours, du point de vue du conducteur.
@@ -152,7 +165,7 @@ class Trajet with _Itineraire {
 
   /// L'annonce est visible dans la recherche.
   bool get enLigne {
-    if (annule || termine || suspendu) return false;
+    if (annule || termine || suspendu || cloture) return false;
     final status = _statut;
     final active = status == null
         ? true
@@ -232,7 +245,7 @@ class Resa with _Itineraire {
       data['annulation_par'] ?? data['annule_par'] ?? data['cancelled_by'],
     ).toLowerCase();
     return switch (source) {
-      'administrateur' || 'admin' => 'Annulé par l’équipe Trips',
+      'administrateur' || 'admin' => 'Annulé par l’équipe YaPlace',
       'conducteur' || 'driver' => 'Annulé par le conducteur',
       'passager' || 'passenger' => 'Annulé par le passager',
       'automatique' || 'system' || 'automatic' => 'Annulé automatiquement',
@@ -259,8 +272,16 @@ class Avis {
   String get cibleId => texteDe(data['cible_id']);
   String get passagerId => texteDe(data['id_passager']);
 
-  /// L'auteur conduisait : l'avis parle d'un passager.
-  bool get parConducteur => texteDe(data['auteur_role']) != 'passager';
+  /// L'avis parle d'un passager : son auteur conduisait, ou l'équipe l'a
+  /// écrit sur un passager.
+  bool get parConducteur {
+    final target = texteDe(data['cible_role']);
+    if (target.isNotEmpty) return target != 'conducteur';
+    return texteDe(data['auteur_role']) != 'passager';
+  }
+
+  /// Écrit par l'équipe, pas par un voyageur.
+  bool get parAdmin => texteDe(data['auteur_role']) == 'administrateur';
   int get note => entierDe(data['note_globale']).clamp(0, 5);
   String get commentaire => texteDe(data['commentaire']);
   DateTime? get le => dateDe(data['createdAt']);
@@ -294,7 +315,7 @@ class Membre {
   /// Le profil a été lu.
   final bool charge;
 
-  String get nom => nomOu('Membre Trips');
+  String get nom => nomOu('Membre YaPlace');
 
   String nomOu(String fallback) {
     final name = texteDe(data['name']);
@@ -366,12 +387,88 @@ class Vehicule {
   String get couleur => texteDe(data['couleur'] ?? data['color']);
   String get immatriculation =>
       texteDe(data['immatriculation'] ?? data['plaque']);
+  String get proprietaireId => texteDe(data['id_utilisateur']);
 
-  /// Places proposables, 7 quand le véhicule n'en précise pas.
+  /// Le type, tel qu'il est rangé : `[nom_type, nbre_place]`.
+  TypeVoiture? get type {
+    final stored = data['type'];
+    if (stored is List && stored.isNotEmpty) {
+      return TypeVoiture.nomme(texteDe(stored.first)) ??
+          (stored.length > 1 && entierDe(stored[1]) > 0
+              ? TypeVoiture(texteDe(stored.first), entierDe(stored[1]))
+              : null);
+    }
+    return TypeVoiture.nomme(texteDe(stored));
+  }
+
+  /// Places proposables : celles du type, sinon celles notées, sinon 7.
   int get places {
+    if (type case final type?) return type.places;
     final stored = entierDe(
       data['places'] ?? data['nb_places'] ?? data['nombre_places'],
     );
     return stored < 1 ? 7 : stored.clamp(1, 12);
   }
+
+  /// Le contrôle de l'équipe.
+  EtatVoiture get controle => switch (texteDe(data['statut_verification'])) {
+    'verifiee' => EtatVoiture.verifiee,
+    'refusee' => EtatVoiture.refusee,
+    _ => EtatVoiture.attente,
+  };
+  bool get verifiee => controle == EtatVoiture.verifiee;
+  String get motifRefus => texteDe(data['motif_verification']);
+  DateTime? get ajouteeLe => dateDe(data['createdAt'] ?? data['date_ajout']);
+}
+
+enum EtatVoiture {
+  attente('À vérifier'),
+  verifiee('Vérifiée'),
+  refusee('Refusée');
+
+  const EtatVoiture(this.label);
+
+  final String label;
+}
+
+/// Les types de voiture. Le nombre de places passagers est fixé par le site,
+/// pas par le conducteur.
+class TypeVoiture {
+  const TypeVoiture(this.nom, this.places);
+
+  final String nom;
+  final int places;
+
+  static const tous = [
+    TypeVoiture('Berline', 3),
+    TypeVoiture('Familiale', 5),
+    TypeVoiture('SUV moyen', 4),
+    TypeVoiture('Grand SUV', 6),
+    TypeVoiture('Minivan', 7),
+  ];
+
+  /// « berline », « Mini van » ou « SUV grand » retrouvent leur type.
+  static TypeVoiture? nomme(String name) {
+    final key = sansAccents(name).replaceAll(' ', '');
+    if (key.isEmpty) return null;
+    for (final type in tous) {
+      if (sansAccents(type.nom).replaceAll(' ', '') == key) return type;
+    }
+    return switch (key) {
+      'famille' || 'familial' => tous[1],
+      'suvgrand' || 'grandsuv' => tous[3],
+      'suv' || 'suvmoyen' => tous[2],
+      'minivan' || 'monospace' => tous[4],
+      _ => null,
+    };
+  }
+
+  /// La valeur rangée dans `voitures.type`.
+  List<Object> get valeur => [nom, places];
+
+  @override
+  bool operator ==(Object other) => other is TypeVoiture && other.nom == nom;
+
+  @override
+  int get hashCode => nom.hashCode;
 }

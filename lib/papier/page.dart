@@ -165,51 +165,51 @@ class _PaperScrollState extends State<PaperScroll> {
 // Logo
 // -----------------------------------------------------------------------------
 
-/// « Trips », avec une punaise à la place du point sur le i.
+/// « YaPlace », avec une punaise à la place du point sur le i.
 class TripsLogo extends StatelessWidget {
   const TripsLogo({super.key, this.size = 30, this.color = TripsColors.ink});
 
   final double size;
   final Color color;
 
+  /// Le nom du site, partout où il s'affiche.
+  static const nom = 'YaPlace';
+
   @override
-  Widget build(BuildContext context) {
-    final text = TextPainter(
-      text: TextSpan(
-        text: 'Trıps',
-        style: TripsType.display(size, color: color, width: 92, height: 1),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final i = text.getBoxesForSelection(
-      const TextSelection(baseOffset: 2, extentOffset: 3),
-    );
-    final x = i.isEmpty ? size * .95 : i.first.toRect().center.dx;
-    final top = size * .16;
-    return Semantics(
-      label: 'Trips',
-      image: true,
-      child: CustomPaint(
-        size: Size(text.width + 2, text.height + top),
-        painter: PaperPainter((canvas, box) {
-          text.paint(canvas, Offset(0, top));
-          final pin = Offset(x, top + size * .13);
-          canvas
-            ..drawCircle(
-              pin.translate(size * .03, size * .05),
-              size * .115,
-              Paint()..color = const Color(0x331C2216),
-            )
-            ..drawCircle(pin, size * .115, Paint()..color = TripsColors.tomato)
-            ..drawCircle(
-              pin.translate(-size * .035, -size * .04),
-              size * .032,
-              Paint()..color = const Color(0x99FFFFFF),
-            );
-        }, signature: (size, color)),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+    label: nom,
+    image: true,
+    excludeSemantics: true,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Le badge rond : la voiture et son nom.
+        DecoratedBox(
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: Color(0x331C2216),
+                blurRadius: 4,
+                offset: Offset(1, 2),
+              ),
+            ],
+          ),
+          child: Image.asset(
+            'assets/images/yaplace_badge.png',
+            width: size * 1.45,
+            height: size * 1.45,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+        SizedBox(width: size * .3),
+        Text(
+          nom,
+          style: TripsType.display(size, color: color, width: 92, height: 1),
+        ),
+      ],
+    ),
+  );
 }
 
 /// La bande de papier de l'en-tête : bord inférieur coupé à la main.

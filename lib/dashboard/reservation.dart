@@ -178,7 +178,7 @@ class _ReservationState extends State<Reservation> {
       NoteScotchee(
         titre: 'Un empêchement ?',
         texte:
-            'Seule l’équipe Trips peut annuler une réservation. Écrivez-lui '
+            'Seule l’équipe YaPlace peut annuler une réservation. Écrivez-lui '
             'avec le numéro de votre billet, et prévenez votre conducteur.',
         icone: Icons.event_busy_outlined,
         ton: NoteTon.attente,

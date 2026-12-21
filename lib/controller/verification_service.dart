@@ -1,21 +1,73 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/trajet_service.dart' show roleEstAdmin;
+
+/// Où sont rangées les photos des pièces. Firebase Storage en production ; une
+/// mémoire dans les tests.
+abstract class DepotDocuments {
+  /// Range [contenu] et renvoie son chemin.
+  Future<String> deposer(String uid, String cle, Uint8List contenu);
+
+  Future<Uint8List?> lire(String chemin);
+}
+
+/// Les photos dans Firebase Storage : `verifications/{uid}/{cle}`. Les règles
+/// de `storage.rules` réservent la lecture au membre et à l'équipe.
+class DepotStorage implements DepotDocuments {
+  DepotStorage([FirebaseStorage? storage]) : _storage = storage;
+
+  final FirebaseStorage? _storage;
+
+  FirebaseStorage get _bucket => _storage ?? FirebaseStorage.instance;
+
+  @override
+  Future<String> deposer(String uid, String cle, Uint8List contenu) async {
+    final path = 'verifications/$uid/$cle';
+    await _bucket
+        .ref(path)
+        .putData(
+          contenu,
+          SettableMetadata(
+            contentType: typeImage(contenu),
+            cacheControl: 'private, max-age=0',
+          ),
+        );
+    return path;
+  }
+
+  @override
+  Future<Uint8List?> lire(String chemin) =>
+      _bucket.ref(chemin).getData(VerificationService.tailleMaxDocument);
+
+  static String typeImage(Uint8List bytes) =>
+      bytes.length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50
+      ? 'image/png'
+      : bytes.length > 11 && bytes[8] == 0x57 && bytes[9] == 0x45
+      ? 'image/webp'
+      : 'image/jpeg';
+}
 
 /// Vérification complète d'un compte : identité et permis de conduire.
 ///
 /// - `users/{uid}` ne porte que les statuts (visibles par les autres membres) ;
 /// - `verifications/{uid}` contient le dossier privé (numéros, dates) ;
-/// - `verifications/{uid}/documents/{cle}` contient les images. Elles sont
-///   stockées dans Firestore pour être protégées par les mêmes règles, d'où la
-///   limite de taille (un document Firestore ne peut dépasser 1 Mio).
+/// - les photos sont dans Firebase Storage, `verifications/{uid}/{cle}` ;
+///   `verifications/{uid}/documents/{cle}` garde leur chemin et leur date. Les
+///   premiers dossiers gardaient l'image elle-même (`contenu`) : ils se lisent
+///   encore.
 class VerificationService {
-  VerificationService({FirebaseFirestore? firestore})
-    : _firestore = firestore ?? Base.firestore;
+  VerificationService({FirebaseFirestore? firestore, DepotDocuments? depot})
+    : _firestore = firestore ?? Base.firestore,
+      _depot = depot ?? DepotStorage();
 
-  static const tailleMaxDocument = 900 * 1024;
+  /// Une photo de pièce bien lisible tient largement dans 5 Mo.
+  static const tailleMaxDocument = 5 * 1024 * 1024;
+
+  final DepotDocuments _depot;
 
   static const typesPiece = [
     'Carte nationale d’identité',
@@ -56,6 +108,38 @@ class VerificationService {
   Stream<QuerySnapshot<Map<String, dynamic>>> documents(String uid) =>
       _files.doc(uid).collection('documents').snapshots();
 
+  /// Les photos d'un dossier, en direct, prêtes à afficher.
+  Stream<Map<String, Uint8List>> photos(String uid) {
+    final cache = <String, (String, Uint8List)>{};
+    return documents(uid).asyncMap((snapshot) async {
+      final images = <String, Uint8List>{};
+      await Future.wait([
+        for (final doc in snapshot.docs)
+          () async {
+            final data = doc.data();
+            if (data['contenu'] case final Blob blob) {
+              images[doc.id] = blob.bytes;
+              return;
+            }
+            final path = data['chemin']?.toString() ?? '';
+            if (path.isEmpty) return;
+            // Une photo remplacée porte une nouvelle date : on la relit.
+            final version = '$path@${data['envoye_le']}';
+            final known = cache[doc.id];
+            if (known != null && known.$1 == version) {
+              images[doc.id] = known.$2;
+              return;
+            }
+            final bytes = await _depot.lire(path);
+            if (bytes == null) return;
+            cache[doc.id] = (version, bytes);
+            images[doc.id] = bytes;
+          }(),
+      ]);
+      return images;
+    });
+  }
+
   // --- Côté utilisateur ----------------------------------------------------
 
   Future<void> soumettreIdentite({
@@ -67,6 +151,7 @@ class VerificationService {
     if (error != null) throw StateError(error);
     final keys = documentsIdentite(identite.typePiece);
     _checkImages(keys, images);
+    final paths = await _upload(uid, keys, images);
     final batch = _firestore.batch()
       ..set(_files.doc(uid), {
         'nom': identite.nom.trim(),
@@ -79,7 +164,7 @@ class VerificationService {
         // Une nouvelle soumission efface les contrôles précédents.
         'controle_identite': FieldValue.delete(),
       }, SetOptions(merge: true));
-    _putImages(batch, uid, keys, images);
+    _putImages(batch, uid, paths, images);
     batch.set(_users.doc(uid), {
       'statutVerification': 'en_attente',
       'verificationStatus': 'pending',
@@ -101,6 +186,7 @@ class VerificationService {
       throw StateError('Votre permis de conduire est expiré.');
     }
     _checkImages(documentsPermis, images);
+    final paths = await _upload(uid, documentsPermis, images);
     final batch = _firestore.batch()
       ..set(_files.doc(uid), {
         'numero_permis': normaliserNumero(numero),
@@ -108,7 +194,7 @@ class VerificationService {
         'permis_soumis_le': FieldValue.serverTimestamp(),
         'controle_permis': FieldValue.delete(),
       }, SetOptions(merge: true));
-    _putImages(batch, uid, documentsPermis, images);
+    _putImages(batch, uid, paths, images);
     batch.set(_users.doc(uid), {
       'statutPermis': 'en_attente',
       'dateDemandePermis': FieldValue.serverTimestamp(),
@@ -274,15 +360,28 @@ class VerificationService {
     }
   }
 
-  void _putImages(
-    WriteBatch batch,
+  /// Envoie les photos dans Storage, toutes ensemble.
+  Future<Map<String, String>> _upload(
     String uid,
     List<String> keys,
     Map<String, Uint8List> images,
+  ) async {
+    final paths = await Future.wait([
+      for (final key in keys) _depot.deposer(uid, key, images[key]!),
+    ]);
+    return {for (final (i, key) in keys.indexed) key: paths[i]};
+  }
+
+  void _putImages(
+    WriteBatch batch,
+    String uid,
+    Map<String, String> paths,
+    Map<String, Uint8List> images,
   ) {
-    for (final key in keys) {
+    for (final MapEntry(key: key, value: path) in paths.entries) {
       batch.set(_files.doc(uid).collection('documents').doc(key), {
-        'contenu': Blob(images[key]!),
+        'chemin': path,
+        'taille': images[key]!.length,
         'envoye_le': FieldValue.serverTimestamp(),
       });
     }

@@ -22,7 +22,7 @@ class Propos extends StatelessWidget {
     entete: const EnTetePage(
       titre: 'Quatre sièges, une route, une idée simple.',
       texte:
-          'Trips relie des conducteurs qui ont de la place et des passagers '
+          'YaPlace relie des conducteurs qui ont de la place et des passagers '
           'qui vont au même endroit.',
       decor: Decor.propos,
     ),
@@ -69,7 +69,7 @@ class _Mission extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const Text(
-            'Nous avons découpé Trips pour les routes de Côte d’Ivoire : '
+            'Nous avons découpé YaPlace pour les routes de Côte d’Ivoire : '
             'Abidjan, Bouaké, Korhogo, San-Pédro et toutes les villes entre '
             'elles.',
             style: TextStyle(fontSize: 18.5, height: 1.6),
@@ -446,7 +446,7 @@ class _Equipe extends StatelessWidget {
       egales: true,
       children: [
         _Role(
-          title: 'L’équipe Trips',
+          title: 'L’équipe YaPlace',
           text:
               'Elle contrôle les permis, traite les signalements et annule un '
               'trajet quand il le faut.',

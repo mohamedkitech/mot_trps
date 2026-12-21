@@ -45,7 +45,7 @@ Future<Uint8List?> choisirPhoto(BuildContext context, String cle) async {
     if (choice == null) return null;
     source = choice;
   }
-  // Réduite dès le choix : un document Firestore ne dépasse pas 1 Mio.
+  // Réduite dès le choix : l'envoi est plus rapide et la pièce reste lisible.
   final file = await picker.pickImage(
     source: source,
     maxWidth: 1600,

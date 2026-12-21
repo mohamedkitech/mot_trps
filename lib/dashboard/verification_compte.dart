@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
@@ -93,7 +92,7 @@ class _VerificationCompteState extends State<VerificationCompte>
     _resuming = true;
     try {
       final file = (await _service.dossier(_session.uid).first).data();
-      final photos = await _service.documents(_session.uid).first;
+      final photos = await _service.photos(_session.uid).first;
       if (!mounted || file == null) return;
       setState(() {
         if (_permis) {
@@ -108,11 +107,8 @@ class _VerificationCompteState extends State<VerificationCompte>
           final type = texteDe(file['type_piece']);
           if (VerificationService.typesPiece.contains(type)) _type = type;
         }
-        for (final photo in photos.docs) {
-          final content = photo.data()['contenu'];
-          if (content is Blob && _documents.contains(photo.id)) {
-            _images[photo.id] = content.bytes;
-          }
+        for (final MapEntry(:key, :value) in photos.entries) {
+          if (_documents.contains(key)) _images[key] = value;
         }
       });
     } catch (_) {
@@ -746,7 +742,7 @@ class _Prive extends StatelessWidget {
     icone: Icons.lock_outline_rounded,
     titre: 'Vos documents sont privés',
     texte:
-        'Seuls vous et l’administration de Trips pouvez les consulter. Les '
+        'Seuls vous et l’administration de YaPlace pouvez les consulter. Les '
         'autres membres voient seulement que vous êtes vérifié.',
   );
 }
@@ -796,7 +792,7 @@ class _Suite extends StatelessWidget {
         Text(
           insecable(
             '${sentOn == null ? '' : 'Envoyé le ${dateLongue(sentOn)}. '}'
-            'L’équipe Trips compare les photos et les informations que vous '
+            'L’équipe YaPlace compare les photos et les informations que vous '
             'avez données. Le résultat s’affichera sur votre profil. Si '
             'quelque chose manque, vous verrez quoi corriger.',
           ),

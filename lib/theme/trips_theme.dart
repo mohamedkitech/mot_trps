@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:trips/papier/matiere.dart';
 import 'package:trips/papier/transition_decoupe.dart';
 
-/// Palette officielle Trips : sauge, blanc cassé, rouge tomate.
+/// Palette officielle YaPlace : sauge, blanc cassé, rouge tomate.
 ///
 /// Tout le site est une table de découpe :
 /// - la sauge est le tapis de coupe, sur lequel tout est posé ;
@@ -106,7 +106,11 @@ abstract final class TripsShadows {
   /// Ombre d'une petite pièce colorée. La couleur est ignorée : dans ce
   /// système, rien ne luit, tout porte une ombre.
   static List<BoxShadow> glow(Color color, {double opacity = 0.35}) => const [
-    BoxShadow(color: Color(0x381C2216), blurRadius: 1.5, offset: Offset(.7, 1.2)),
+    BoxShadow(
+      color: Color(0x381C2216),
+      blurRadius: 1.5,
+      offset: Offset(.7, 1.2),
+    ),
     BoxShadow(color: Color(0x1F1C2216), blurRadius: 9, offset: Offset(3, 6)),
   ];
 }

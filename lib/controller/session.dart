@@ -67,6 +67,10 @@ class TripsSession extends ChangeNotifier {
               _profile = snapshot.data() ?? const {};
               _loaded = true;
               notifyListeners();
+              // Suspendu ou archivé par l'équipe : la session se ferme tout
+              // de suite, même si Firebase Auth n'a pas encore bloqué le
+              // compte.
+              if (bloque && _user != null) unawaited(signOut());
             },
             onError: (Object _) {
               _loaded = true;
@@ -98,6 +102,16 @@ class TripsSession extends ChangeNotifier {
   bool get loaded => _loaded;
   Map<String, dynamic> get profile => _profile;
   bool get isAdmin => roleEstAdmin(_profile['role']);
+
+  /// Le compte est suspendu ou archivé.
+  bool get bloque {
+    final status = _profile['accountStatus']?.toString().toLowerCase() ?? '';
+    return _profile['suspended'] == true ||
+        status == 'suspended' ||
+        status == 'suspendu' ||
+        status == 'deleted';
+  }
+
   bool get isVerified =>
       _profile['compteVerifie'] == true || _profile['identityVerified'] == true;
   String get email => _text(_profile['email']) ?? _authEmail;

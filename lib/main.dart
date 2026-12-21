@@ -69,7 +69,7 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Trips',
+    title: 'YaPlace',
     debugShowCheckedModeBanner: false,
     navigatorKey: tripsNavigatorKey,
     navigatorObservers: [pagesOuvertes],

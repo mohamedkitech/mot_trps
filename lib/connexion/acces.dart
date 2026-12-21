@@ -103,7 +103,7 @@ class PageAcces extends StatelessWidget {
       children: [
         Semantics(
           link: true,
-          label: 'Trips, retour à l’accueil',
+          label: 'YaPlace, retour à l’accueil',
           child: InkWell(
             borderRadius: BorderRadius.circular(TripsRadii.sm),
             onTap: home,

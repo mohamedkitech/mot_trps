@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/administrateur/admin_widgets.dart';
+import 'package:trips/administrateur/avis.dart';
 import 'package:trips/administrateur/dossier.dart';
+import 'package:trips/controller/admin_service.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
@@ -13,7 +15,7 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
 
-/// Le registre des comptes : qui est inscrit, ce qu'il fait sur Trips, et les
+/// Le registre des comptes : qui est inscrit, ce qu'il fait sur YaPlace, et les
 /// décisions prises à son sujet.
 class UtilisateursAdm extends StatefulWidget {
   const UtilisateursAdm({super.key});
@@ -240,6 +242,16 @@ class _UtilisateursAdmState extends State<UtilisateursAdm> {
       'Voir la fiche',
       () => _open(account.id),
     ),
+    ActionLigne(
+      Icons.edit_outlined,
+      'Modifier la fiche',
+      () => modifierFiche(context, account),
+    ),
+    ActionLigne(
+      Icons.rate_review_outlined,
+      'Donner un avis',
+      () => donnerAvis(context, cibleId: account.id),
+    ),
     if (account.aUnDossier)
       ActionLigne(
         Icons.folder_open_outlined,
@@ -261,27 +273,49 @@ class _UtilisateursAdmState extends State<UtilisateursAdm> {
     _DecisionCompte action,
   ) => _run(account, () => action.demander(context, account));
 
-  Future<void> _open(String uid) => montrerFeuille<void>(
+  Future<void> _open(String uid) => _ouvrirCompte(
     context,
-    label: 'la fiche du membre',
-    largeur: 860,
-    builder: (_) => ListenableBuilder(
-      listenable: EspaceAdmin.instance,
-      builder: (context, _) {
-        final account = EspaceAdmin.instance.compte(uid);
-        return account == null
-            ? const CorpsFeuille(
-                titre: 'Compte introuvable',
-                texte: 'Ce compte n’existe plus.',
-              )
-            : _FicheCompte(
-                compte: account,
-                decider: (context, action) => _decide(context, account, action),
-              );
-      },
-    ),
+    uid,
+    decider: (context, account, action) => _decide(context, account, action),
   );
 }
+
+/// Ouvre la fiche d'un membre, depuis n'importe quelle page de
+/// l'administration. Elle suit la base en direct.
+Future<void> ouvrirCompte(BuildContext context, String uid) =>
+    _ouvrirCompte(context, uid);
+
+Future<void> _ouvrirCompte(
+  BuildContext context,
+  String uid, {
+  Future<void> Function(
+    BuildContext context,
+    Compte account,
+    _DecisionCompte action,
+  )?
+  decider,
+}) => montrerFeuille<void>(
+  context,
+  label: 'la fiche du membre',
+  largeur: 860,
+  builder: (_) => ListenableBuilder(
+    listenable: EspaceAdmin.instance,
+    builder: (sheet, _) {
+      final account = EspaceAdmin.instance.compte(uid);
+      return account == null
+          ? const CorpsFeuille(
+              titre: 'Compte introuvable',
+              texte: 'Ce compte n’existe plus.',
+            )
+          : _FicheCompte(
+              compte: account,
+              decider: (sheet, action) => decider == null
+                  ? action.demander(sheet, account)
+                  : decider(sheet, account, action),
+            );
+    },
+  ),
+);
 
 bool _estMoi(Compte account) => account.id == TripsSession.instance.uid;
 
@@ -351,22 +385,36 @@ enum _DecisionCompte {
     final name = account.nomOu('ce membre');
     switch (this) {
       case verifier:
-        final agreed = await confirmer(
+        // Les contrôles automatiques encore ouverts sont dits, sans bloquer :
+        // l'équipe peut vérifier un compte qu'elle a contrôlé elle-même.
+        final missing = [
+          for (final check in VerificationService.controlesIdentite(
+            user: account.data,
+            dossier: EspaceAdmin.instance.dossierDe(account.id),
+            numeroDejaUtilise: false,
+            now: DateTime.now(),
+          ))
+            if (check.bloquant && !check.ok) check.manque,
+        ];
+        final comment = await demanderMotif(
           context,
           titre: 'Vérifier ce compte ?',
           texte:
-              '$name portera la marque des membres vérifiés. Le dossier doit '
-              'être complet et ses documents validés.',
+              '$name portera la marque des membres vérifiés.'
+              '${missing.isEmpty ? ' Tous les contrôles sont remplis.' : ' Contrôles encore ouverts : ${missing.join(', ')}. Vérifiez seulement si vous avez contrôlé ces points vous-même.'}',
           action: 'Vérifier le compte',
+          label: 'Ce que vous avez contrôlé',
+          facultatif: missing.isEmpty,
+          danger: false,
         );
-        if (!agreed || !context.mounted) return;
+        if (comment == null || !context.mounted) return;
         await executer(
           context,
-          () => VerificationService().deciderIdentite(
+          () => AdminService().verifierCompte(
             uid: account.id,
             adminId: TripsSession.instance.uid,
             adminName: TripsSession.instance.name,
-            decision: DecisionVerification.valider,
+            commentaire: comment,
           ),
           succes: 'Le compte de $name est vérifié.',
         );
@@ -378,11 +426,15 @@ enum _DecisionCompte {
           action: 'Réactiver',
         );
         if (!agreed || !context.mounted) return;
-        await executer(
-          context,
-          () => _ecrire(account, ''),
-          succes: 'Le compte de $name est réactivé.',
-        );
+        var inAuth = true;
+        final done = await executer(context, () async {
+          inAuth = await AdminService().suspendreDansAuth(
+            uid: account.id,
+            suspendre: false,
+          );
+          await _ecrire(account, '');
+        }, succes: 'Le compte de $name est réactivé.');
+        if (done && !inAuth && context.mounted) _authIndisponible(context);
       case suspendre || archiver:
         final suspends = this == suspendre;
         final reason = await demanderMotif(
@@ -410,15 +462,40 @@ enum _DecisionCompte {
                 ],
         );
         if (reason == null || !context.mounted) return;
-        await executer(
+        var inAuth = true;
+        final done = await executer(
           context,
-          () => _ecrire(account, reason),
+          () async {
+            // D'abord Firebase Auth : la personne est déconnectée et ne peut
+            // plus se reconnecter. Puis le profil, que l'interface lit.
+            if (_estMoi(account)) {
+              throw StateError(
+                'Vous ne pouvez pas bloquer votre propre compte.',
+              );
+            }
+            inAuth = await AdminService().suspendreDansAuth(
+              uid: account.id,
+              suspendre: true,
+              motif: reason,
+            );
+            await _ecrire(account, reason);
+          },
           succes: suspends
-              ? 'Le compte de $name est suspendu.'
+              ? 'Le compte de $name est suspendu : la connexion est bloquée.'
               : 'Le compte de $name est archivé.',
         );
+        if (done && !inAuth && context.mounted) _authIndisponible(context);
     }
   }
+
+  /// La fonction serveur n'est pas déployée : le compte est bloqué dans
+  /// YaPlace (la session se ferme d'elle-même), mais pas dans Firebase Auth.
+  static void _authIndisponible(BuildContext context) => annoncer(
+    context,
+    'Décision enregistrée dans YaPlace. La fonction « definirSuspension » '
+    'n’est pas déployée : Firebase Auth n’a pas été modifié.',
+    erreur: true,
+  );
 
   Future<void> _ecrire(Compte account, String reason) {
     final admin = TripsSession.instance.uid;
@@ -473,6 +550,7 @@ List<_Sanction> _sanctions(Compte account) {
           (
             titre: switch (texteDe(entry['action'])) {
               'verify' => 'Compte vérifié',
+              'edit' => 'Fiche modifiée',
               'suspend' => 'Compte suspendu',
               'reactivate' => 'Compte réactivé',
               'delete' => 'Compte archivé',
@@ -648,7 +726,7 @@ class _FicheCompte extends StatelessWidget {
         const SizedBox(height: 10),
         if (history.isEmpty)
           const Text(
-            'Aucune suspension ni réactivation.',
+            'Aucune modification ni suspension.',
             style: TextStyle(color: TripsColors.inkSoft, fontSize: 16),
           )
         else
@@ -663,12 +741,24 @@ class _FicheCompte extends StatelessWidget {
                 'l’archiver.',
           ),
         ],
-        if (actions.isNotEmpty || compte.aUnDossier) ...[
+        ...[
           const SizedBox(height: 28),
           Wrap(
             spacing: 12,
             runSpacing: 12,
             children: [
+              PaperButton(
+                label: 'Modifier la fiche',
+                icon: Icons.edit_outlined,
+                tone: PaperTone.paper,
+                onPressed: () => modifierFiche(context, compte),
+              ),
+              PaperButton(
+                label: 'Donner un avis',
+                icon: Icons.rate_review_outlined,
+                tone: PaperTone.paper,
+                onPressed: () => donnerAvis(context, cibleId: compte.id),
+              ),
               if (compte.aUnDossier)
                 PaperButton(
                   label: 'Examiner le dossier',
@@ -833,5 +923,201 @@ class _LigneSanction extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+// -----------------------------------------------------------------------------
+// Modifier la fiche
+// -----------------------------------------------------------------------------
+
+/// L'équipe corrige la fiche d'un membre : nom, téléphone, ville, et ce
+/// qu'elle a confirmé elle-même (e-mail, téléphone).
+Future<void> modifierFiche(BuildContext context, Compte account) =>
+    montrerFeuille<void>(
+      context,
+      label: 'la modification de la fiche',
+      largeur: 600,
+      builder: (_) => _ModifierFiche(account),
+    );
+
+class _ModifierFiche extends StatefulWidget {
+  const _ModifierFiche(this.compte);
+
+  final Compte compte;
+
+  @override
+  State<_ModifierFiche> createState() => _ModifierFicheState();
+}
+
+class _ModifierFicheState extends State<_ModifierFiche> {
+  late final _name = TextEditingController(text: widget.compte.nomOu(''));
+  late final _phone = TextEditingController(text: widget.compte.telephone);
+  late final _city = TextEditingController(text: widget.compte.ville);
+  late final _bio = TextEditingController(text: widget.compte.bio);
+  late bool _email = widget.compte.emailVerifie;
+  late bool _tel = widget.compte.telephoneVerifie;
+  late String _role = switch (widget.compte.role) {
+    'conducteur' || 'passager' || 'mixte' => widget.compte.role,
+    _ => 'mixte',
+  };
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _city.dispose();
+    _bio.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final account = widget.compte;
+    final name = _name.text.trim();
+    final phone = _phone.text.trim();
+    final city = _city.text.trim();
+    final bio = _bio.text.trim();
+    final changes = <String, dynamic>{
+      if (name.isNotEmpty && name != account.nomOu('')) 'name': name,
+      if (phone != account.telephone) 'numero': phone,
+      if (city != account.ville) 'city': city,
+      if (bio != account.bio) 'bio': bio,
+      if (_email != account.emailVerifie) ...{
+        'emailVerified': _email,
+        'emailVerifie': _email,
+      },
+      if (_tel != account.telephoneVerifie) ...{
+        'phoneVerified': _tel,
+        'telephoneVerifie': _tel,
+      },
+      if (!account.admin && _role != account.role) 'role': _role,
+    };
+    if (changes.isEmpty) {
+      Navigator.of(context).pop();
+      return;
+    }
+    final summary = [
+      if (changes.containsKey('name')) 'Nom : $name.',
+      if (changes.containsKey('numero'))
+        'Téléphone : ${texteOu(phone, 'effacé')}.',
+      if (changes.containsKey('city')) 'Ville : ${texteOu(city, 'effacée')}.',
+      if (changes.containsKey('bio')) 'Présentation modifiée.',
+      if (changes.containsKey('emailVerified'))
+        _email ? 'E-mail confirmé par l’équipe.' : 'E-mail à confirmer.',
+      if (changes.containsKey('phoneVerified'))
+        _tel ? 'Téléphone confirmé par l’équipe.' : 'Téléphone à confirmer.',
+      if (changes.containsKey('role')) 'Rôle : $_role.',
+    ].join(' ');
+    setState(() => _busy = true);
+    final done = await executer(
+      context,
+      () => AdminService().modifierFiche(
+        uid: account.id,
+        adminId: TripsSession.instance.uid,
+        changements: changes,
+        resume: summary,
+      ),
+      succes: 'Fiche mise à jour.',
+    );
+    if (!mounted) return;
+    if (done) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CorpsFeuille(
+    titre: 'Modifier la fiche',
+    texte:
+        'Chaque correction est notée dans l’historique du compte. L’adresse '
+        'e-mail de connexion (${texteOu(widget.compte.email, 'aucune')}) ne '
+        'se change pas d’ici.',
+    actions: [
+      TextButton(
+        onPressed: _busy ? null : () => Navigator.of(context).pop(),
+        child: const Text('Retour'),
+      ),
+      PaperButton(
+        label: 'Enregistrer',
+        tone: PaperTone.forest,
+        loading: _busy,
+        onPressed: _busy ? null : _save,
+      ),
+    ],
+    children: [
+      TextField(
+        controller: _name,
+        enabled: !_busy,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Nom complet'),
+      ),
+      const SizedBox(height: 14),
+      TextField(
+        controller: _phone,
+        enabled: !_busy,
+        keyboardType: TextInputType.phone,
+        decoration: const InputDecoration(labelText: 'Téléphone'),
+      ),
+      const SizedBox(height: 14),
+      TextField(
+        controller: _city,
+        enabled: !_busy,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(labelText: 'Ville'),
+      ),
+      const SizedBox(height: 14),
+      TextField(
+        controller: _bio,
+        enabled: !_busy,
+        minLines: 2,
+        maxLines: 4,
+        maxLength: 300,
+        decoration: const InputDecoration(
+          labelText: 'Présentation',
+          alignLabelWithHint: true,
+        ),
+      ),
+      if (!widget.compte.admin) ...[
+        const SizedBox(height: 6),
+        const Text(
+          'Rôle',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 9,
+          runSpacing: 9,
+          children: [
+            for (final (value, label) in const [
+              ('mixte', 'Conducteur et passager'),
+              ('conducteur', 'Conducteur'),
+              ('passager', 'Passager'),
+            ])
+              PaperChoice(
+                label: label,
+                selected: _role == value,
+                onTap: _busy ? null : () => setState(() => _role = value),
+              ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 14),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _email,
+        onChanged: _busy ? null : (value) => setState(() => _email = value),
+        title: const Text('E-mail confirmé'),
+        subtitle: const Text('L’équipe a vérifié cette adresse.'),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _tel,
+        onChanged: _busy ? null : (value) => setState(() => _tel = value),
+        title: const Text('Téléphone confirmé'),
+        subtitle: const Text('L’équipe a joint ce numéro.'),
+      ),
+    ],
   );
 }

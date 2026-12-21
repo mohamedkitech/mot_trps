@@ -35,7 +35,7 @@ const _faits = [
   (
     'Un trajet ne disparaît pas.',
     'Ni le conducteur ni le passager ne peuvent annuler dans leur coin : '
-        'seule l’équipe Trips le peut, avec un motif.',
+        'seule l’équipe YaPlace le peut, avec un motif.',
   ),
 ];
 

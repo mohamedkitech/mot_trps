@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/connexion/acces.dart';
+import 'package:trips/connexion/login.dart' show ApresInscription;
 import 'package:trips/connexion/scene_acces.dart';
 import 'package:trips/controller/auth.dart';
 import 'package:trips/papier/blocs.dart';
@@ -120,13 +121,16 @@ class _SignupPageState extends State<SignupPage> {
       if (widget.onCreateAccount case final create?) {
         await create(data);
       } else {
-        final role = await _auth.signup(
+        await _auth.signup(
           name: data.fullName,
           numero: normalizePhoneNumber(data.phone),
           email: data.email,
           password: data.password,
         );
-        await _leave(role);
+        // Firebase connecte le compte qu'il vient de créer : on le déconnecte
+        // pour que la personne passe par la page de connexion.
+        await _auth.signOut();
+        await _leave(data.email);
       }
     } on FirebaseAuthException catch (error) {
       _refuse(messageAuth(error));
@@ -142,7 +146,8 @@ class _SignupPageState extends State<SignupPage> {
     }
   }
 
-  Future<void> _leave(String role) async {
+  /// Le compte est créé : direction la page de connexion, l'e-mail déjà saisi.
+  Future<void> _leave(String email) async {
     if (!mounted) return;
     setState(() => _open = true);
     if (!reduceMotion(context)) {
@@ -157,7 +162,14 @@ class _SignupPageState extends State<SignupPage> {
       }
       await Future<void>.delayed(SceneAcces.depart);
     }
-    if (mounted) ouvrirEspace(context, role);
+    if (!mounted) return;
+    unawaited(
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        '/connexion',
+        (route) => false,
+        arguments: ApresInscription(email),
+      ),
+    );
   }
 
   void _signIn() {

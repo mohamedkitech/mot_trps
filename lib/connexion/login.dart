@@ -18,6 +18,13 @@ class LoginData {
   final String password;
 }
 
+/// Ce que l'inscription transmet à la page de connexion.
+class ApresInscription {
+  const ApresInscription(this.email);
+
+  final String email;
+}
+
 /// La connexion, en deux temps : e-mail et mot de passe, puis code par SMS.
 /// Dans le décor, la voiture attend que la barrière se lève.
 class Login extends StatefulWidget {
@@ -63,6 +70,24 @@ class _LoginState extends State<Login> {
     super.initState();
     _email.addListener(_refresh);
     _password.addListener(_refresh);
+  }
+
+  bool _arrivee = false;
+
+  /// Au retour de l'inscription : l'e-mail est déjà saisi, il ne reste que le
+  /// mot de passe.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_arrivee) return;
+    _arrivee = true;
+    if (ModalRoute.of(context)?.settings.arguments
+        case ApresInscription(:final email)) {
+      _email.text = email;
+      _notice =
+          'Votre compte est créé. Connectez-vous avec votre mot de passe '
+          'pour continuer.';
+    }
   }
 
   @override

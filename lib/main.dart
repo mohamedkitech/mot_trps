@@ -1,7 +1,11 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:device_preview/device_preview.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
-import 'package:trips/administrateur/home_admin.dart';
+// Les espaces admin et support ne servent qu'à l'équipe : ils sont
+// téléchargés à la première visite de leur page, pas au démarrage du site.
+import 'package:trips/administrateur/home_admin.dart' deferred as admin;
 import 'package:trips/connexion/login.dart';
 import 'package:trips/connexion/signup.dart';
 import 'package:trips/dashboard/annonce.dart';
@@ -14,7 +18,7 @@ import 'package:trips/dashboard/reservation.dart';
 import 'package:trips/dashboard/reservation_cond.dart';
 import 'package:trips/dashboard/trajets.dart';
 import 'package:trips/firebase_options.dart';
-import 'package:trips/support/home_support.dart';
+import 'package:trips/support/home_support.dart' deferred as support;
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/visiteur/condition.dart';
 import 'package:trips/visiteur/contact.dart';
@@ -32,6 +36,14 @@ const _apercu = bool.fromEnvironment('APERCU');
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Les données déjà lues restent dans le navigateur : à la visite suivante,
+  // les pages s'affichent tout de suite, puis se mettent à jour.
+  if (kIsWeb) {
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+      webPersistentTabManager: WebPersistentMultipleTabManager(),
+    );
+  }
   runApp(
     _apercu
         ? DevicePreview(
@@ -60,9 +72,44 @@ final tripsPages = <String, WidgetBuilder>{
   trajetsRoute: (_) => const Trajets(),
   messagesRoute: (_) => const Messagerie(),
   profilRoute: (_) => const Profil(),
-  adminRoute: (_) => const HomeAdmin(),
-  supportRoute: (_) => const HomeSupport(),
+  adminRoute: (_) =>
+      _ADemande(admin.loadLibrary, () => admin.HomeAdmin()),
+  supportRoute: (_) =>
+      _ADemande(support.loadLibrary, () => support.HomeSupport()),
 };
+
+/// Une page dont le code est téléchargé à sa première ouverture.
+class _ADemande extends StatefulWidget {
+  const _ADemande(this.charger, this.page);
+
+  final Future<void> Function() charger;
+  final Widget Function() page;
+
+  @override
+  State<_ADemande> createState() => _ADemandeState();
+}
+
+class _ADemandeState extends State<_ADemande> {
+  late final Future<void> _pret = widget.charger();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+    future: _pret,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState == ConnectionState.done &&
+          !snapshot.hasError) {
+        return widget.page();
+      }
+      return Scaffold(
+        body: Center(
+          child: snapshot.hasError
+              ? const Text('Chargement impossible. Rechargez la page.')
+              : const CircularProgressIndicator(),
+        ),
+      );
+    },
+  );
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});

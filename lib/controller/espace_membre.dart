@@ -232,7 +232,14 @@ class EspaceMembre extends ChangeNotifier {
     _offersWanted = true;
     if (_offersOpen || _uid.isEmpty) return;
     _offersOpen = true;
-    _follow(Flux.offres, Base.firestore.collection('annonces'));
+    // Seuls les départs à venir : sans ce filtre, chaque visite téléchargerait
+    // tout l'historique des annonces, qui grossit chaque jour.
+    _follow(
+      Flux.offres,
+      Base.firestore
+          .collection('annonces')
+          .where('ville_depart.depart_at', isGreaterThan: Timestamp.now()),
+    );
   }
 
   /// Les annonces encore réservables, les plus proches d'abord.

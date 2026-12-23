@@ -6,6 +6,7 @@ import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
 import 'package:trips/controller/session.dart';
+import 'package:trips/controller/suivi_erreurs.dart';
 import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
@@ -120,10 +121,28 @@ class BureauAdmin extends StatelessWidget {
             ],
           ),
           if (espace.avis.isNotEmpty) _DerniersAvis(espace: espace),
+          const _TestSentry(),
         ];
       },
     );
   }
+}
+
+/// Un bouton discret, réservé à l'équipe : il déclenche une erreur volontaire
+/// pour vérifier qu'elle arrive bien dans Sentry.
+class _TestSentry extends StatelessWidget {
+  const _TestSentry();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      onPressed: erreurDeTestSentry,
+      icon: const Icon(Icons.bug_report_outlined),
+      label: const Text('Envoyer une erreur de test à Sentry'),
+      style: TextButton.styleFrom(foregroundColor: TripsColors.muted),
+    ),
+  );
 }
 
 /// Deux piles côte à côte : les permis à contrôler et les réservations

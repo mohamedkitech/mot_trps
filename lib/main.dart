@@ -3,11 +3,13 @@ import 'package:device_preview/device_preview.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'package:sentry_flutter/sentry_flutter.dart' show SentryWidget;
 // Les espaces admin et support ne servent qu'à l'équipe : ils sont
 // téléchargés à la première visite de leur page, pas au démarrage du site.
 import 'package:trips/administrateur/home_admin.dart' deferred as admin;
 import 'package:trips/connexion/login.dart';
 import 'package:trips/connexion/signup.dart';
+import 'package:trips/controller/suivi_erreurs.dart';
 import 'package:trips/dashboard/annonce.dart';
 import 'package:trips/dashboard/app_drawer.dart';
 import 'package:trips/dashboard/home_page.dart';
@@ -35,6 +37,10 @@ const _apercu = bool.fromEnvironment('APERCU');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await demarrerAvecSentry(_demarrer);
+}
+
+Future<void> _demarrer() async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   // Les données déjà lues restent dans le navigateur : à la visite suivante,
   // les pages s'affichent tout de suite, puis se mettent à jour.
@@ -45,12 +51,14 @@ Future<void> main() async {
     );
   }
   runApp(
-    _apercu
-        ? DevicePreview(
-            tools: [...DevicePreview.defaultTools],
-            builder: (context) => const MyApp(),
-          )
-        : const MyApp(),
+    SentryWidget(
+      child: _apercu
+          ? DevicePreview(
+              tools: [...DevicePreview.defaultTools],
+              builder: (context) => const MyApp(),
+            )
+          : const MyApp(),
+    ),
   );
 }
 
@@ -119,7 +127,7 @@ class MyApp extends StatelessWidget {
     title: 'YaPlace',
     debugShowCheckedModeBanner: false,
     navigatorKey: tripsNavigatorKey,
-    navigatorObservers: [pagesOuvertes],
+    navigatorObservers: [pagesOuvertes, sentryPages],
     theme: buildTripsTheme(),
     locale: const Locale('fr'),
     supportedLocales: const [Locale('fr')],

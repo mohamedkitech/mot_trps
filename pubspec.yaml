@@ -44,7 +44,8 @@ dependencies:
   web: ^1.1.1
   cloud_functions: ^7.2.0
   firebase_storage: ^14.2.0
-
+  posthog_flutter: ^6.0.0
+  
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -72,3 +72,16 @@
 	<string>Trips accède à vos photos pour joindre vos pièces justificatives.</string>
 </dict>
 </plist>
+
+
+<dict>
+  [...]
+  <key>com.posthog.posthog.PROJECT_TOKEN</key>
+  <string>phc_tU74GEDgvpqvQkFee8tURjwzvAxpt9DhHXYS3bcZnrAX</string>
+  <key>com.posthog.posthog.POSTHOG_HOST</key>
+  <string>https://us.i.posthog.com</string>
+  <key>com.posthog.posthog.CAPTURE_APPLICATION_LIFECYCLE_EVENTS</key>
+  <true/>
+  <key>com.posthog.posthog.DEBUG</key>
+  <true/>
+</dict>

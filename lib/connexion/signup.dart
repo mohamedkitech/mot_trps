@@ -6,6 +6,7 @@ import 'package:trips/connexion/acces.dart';
 import 'package:trips/connexion/login.dart' show ApresInscription;
 import 'package:trips/connexion/scene_acces.dart';
 import 'package:trips/controller/auth.dart';
+import 'package:trips/controller/mesure.dart';
 import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/champs.dart';
 import 'package:trips/papier/pieces.dart';
@@ -121,12 +122,13 @@ class _SignupPageState extends State<SignupPage> {
       if (widget.onCreateAccount case final create?) {
         await create(data);
       } else {
-        await _auth.signup(
+        final role = await _auth.signup(
           name: data.fullName,
           numero: normalizePhoneNumber(data.phone),
           email: data.email,
           password: data.password,
         );
+        mesurer('inscription_reussie', {'role': role});
         // Firebase connecte le compte qu'il vient de créer : on le déconnecte
         // pour que la personne passe par la page de connexion.
         await _auth.signOut();

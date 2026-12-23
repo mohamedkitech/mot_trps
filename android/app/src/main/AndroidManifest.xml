@@ -30,6 +30,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- PostHog : mesure d'audience de l'application. -->
+        <meta-data android:name="com.posthog.posthog.PROJECT_TOKEN" android:value="phc_tU74GEDgvpqvQkFee8tURjwzvAxpt9DhHXYS3bcZnrAX" />
+        <meta-data android:name="com.posthog.posthog.POSTHOG_HOST" android:value="https://us.i.posthog.com" />
+        <meta-data android:name="com.posthog.posthog.CAPTURE_APPLICATION_LIFECYCLE_EVENTS" android:value="true" />
+        <meta-data android:name="com.posthog.posthog.DEBUG" android:value="false" />
+        <!-- posthog-->
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

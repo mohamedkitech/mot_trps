@@ -379,7 +379,7 @@ service cloud.firestore {
           && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
         // On n'écrit plus une fois le trajet terminé ou annulé.
         function tripOpen() {
-          let trip = get(/databases/$(database)/documents/annonces/$(get(/databases/$(database)/documents/conversations/$(conversationId)).data.id_trajet)).data;
+          let trip = get(/databases/$(database)/documents/annonces/$(getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.id_trajet)).data;
           let status = trip.get('statut_annonce', {});
           return !(status is map)
             || (status.get('terminer', false) != true

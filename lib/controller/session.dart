@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:trips/controller/base.dart';
+import 'package:trips/controller/mesure.dart';
 import 'package:trips/controller/trajet_service.dart';
 
 /// L'utilisateur connecté et son profil, en direct. C'est la source unique du
@@ -57,6 +58,7 @@ class TripsSession extends ChangeNotifier {
     _uid = uid;
     _profile = const {};
     _loaded = false;
+    if (uid.isEmpty) oublierIdentite();
     if (uid.isNotEmpty) {
       _profileListener = Base.firestore
           .collection('users')
@@ -67,6 +69,7 @@ class TripsSession extends ChangeNotifier {
               _profile = snapshot.data() ?? const {};
               _loaded = true;
               notifyListeners();
+              if (snapshot.exists) identifier(uid, _profile);
               // Suspendu ou archivé par l'équipe : la session se ferme tout
               // de suite, même si Firebase Auth n'a pas encore bloqué le
               // compte.

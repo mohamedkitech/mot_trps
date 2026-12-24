@@ -69,6 +69,15 @@ class Politique extends StatelessWidget {
         body: 'Sur l’interface web, des cookies ou technologies similaires peuvent être utilisés pour maintenir la connexion, mémoriser vos préférences et mesurer l’audience. Vous pouvez gérer les cookies depuis les réglages de votre navigateur ; certains choix peuvent affecter le fonctionnement de certaines fonctionnalités.',
       ),
       LegalSection(
+        title: 'Mesure d’audience et suivi des erreurs',
+        body: 'Pour comprendre l’usage de YaPlace et corriger ses problèmes, nous faisons appel à deux prestataires, dont les serveurs sont situés aux États-Unis :',
+        bullets: [
+          'PostHog, pour les statistiques d’usage : pages consultées, actions effectuées dans l’application et le site. Avant la connexion, ces données sont anonymes. Une fois connecté, elles sont rattachées à l’identifiant technique de votre compte, à votre rôle, à votre date d’inscription et à l’état de vos vérifications. Ni votre nom, ni votre e-mail, ni votre numéro de téléphone ne sont transmis.',
+          'Sentry, pour le suivi des erreurs : lorsqu’une erreur survient, une description technique (type d’appareil, version de l’application, pages ouvertes juste avant) est envoyée, sans donnée personnelle.',
+          'Vous pouvez demander la suppression des données de mesure associées à votre compte en nous écrivant à l’adresse ci-dessous.',
+        ],
+      ),
+      LegalSection(
         title: 'Contact relatif à la confidentialité',
         body: 'Pour toute question ou demande relative à vos données personnelles, écrivez-nous à privacy@trips.ci. Pour une demande générale ou une question sur votre compte, vous pouvez aussi contacter support@trips.ci.',
       ),

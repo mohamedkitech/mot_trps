@@ -7,6 +7,8 @@ import 'package:trips/controller/base.dart';
 import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
+import 'package:trips/controller/plafonds.dart';
+import 'package:trips/controller/session.dart';
 import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/decor.dart';
 import 'package:trips/papier/pieces.dart';
@@ -40,7 +42,7 @@ class _VillesAdnState extends State<VillesAdn> {
   Widget build(BuildContext context) => PageAdmin(
     titre: 'Villes',
     decor: Decor.adminVilles,
-    flux: const [FluxAdmin.villes, FluxAdmin.trajets],
+    flux: const [FluxAdmin.villes, FluxAdmin.trajets, FluxAdmin.parametres],
     texte: _summary,
     action: PaperButton(
       label: 'Ajouter une ville',
@@ -419,13 +421,40 @@ class _FeuilleState extends State<_Feuille> {
     });
     if (_nameError != null || _placeError != null) return;
     setState(() => _busy = true);
-    final cities = Base.firestore.collection('villes');
+    final db = Base.firestore;
+    final cities = db.collection('villes');
     final fields = {'nom_ville': name, 'lieux_ville': places};
     final id = widget.ville?.id;
+    final before = widget.ville?.nom ?? '';
+    final bareme = EspaceAdmin.instance.bareme;
+    // Les distances et les prix maximum suivent le nouveau nom.
+    final renamed =
+        id != null && before != name && (bareme?.connait(before) ?? false);
+    final session = TripsSession.instance;
     final done = await executer(
       widget.page,
-      () => id == null ? cities.add(fields) : cities.doc(id).update(fields),
-      succes: id == null ? '$name est ajoutée.' : '$name est à jour.',
+      () async {
+        if (id == null) {
+          await cities.add(fields);
+        } else if (!renamed) {
+          await cities.doc(id).update(fields);
+        } else {
+          final moved = bareme!.copie()..renommer(before, name);
+          await (db.batch()
+                ..update(cities.doc(id), fields)
+                ..set(
+                  db.doc(cheminBareme),
+                  moved.versDocument(
+                    auteur: session.email.isEmpty ? session.uid : session.email,
+                  ),
+                ))
+              .commit();
+        }
+      },
+      succes: id == null
+          ? '$name est ajoutée. Saisissez ses distances dans « Prix maximum » '
+                'pour qu’on puisse y publier des trajets.'
+          : '$name est à jour.',
     );
     if (!mounted) return;
     if (done) {

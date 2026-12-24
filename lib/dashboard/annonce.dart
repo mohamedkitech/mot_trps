@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/controller/base.dart';
@@ -167,9 +168,15 @@ class _AnnonceState extends State<Annonce> {
     } on Object catch (error) {
       debugPrint('Publication impossible : $error');
       if (mounted) {
+        final refused =
+            error is FirebaseException && error.code == 'permission-denied';
         annoncer(
           context,
-          'La publication a échoué. Vérifiez votre connexion et réessayez.',
+          refused
+              ? 'La publication a été refusée : le prix maximum de ce trajet '
+                    'a peut-être changé. Vérifiez votre prix, puis réessayez.'
+              : 'La publication a échoué. Vérifiez votre connexion et '
+                    'réessayez.',
           erreur: true,
         );
       }

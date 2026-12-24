@@ -6,6 +6,7 @@ import 'package:trips/controller/admin_service.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
+import 'package:trips/controller/plafonds.dart';
 import 'package:trips/controller/session.dart';
 import 'package:trips/controller/trajet_service.dart';
 
@@ -18,7 +19,8 @@ enum FluxAdmin {
   villes('villes'),
   dossiers('verifications'),
   voitures('voitures'),
-  demandes('demandes');
+  demandes('demandes'),
+  parametres('parametres');
 
   const FluxAdmin(this.collection);
 
@@ -155,6 +157,16 @@ class EspaceAdmin extends ChangeNotifier {
         [for (final doc in _read(FluxAdmin.villes)) Ville.du(doc)]
           ..sort((a, b) => a.cle.compareTo(b.cle)),
   );
+
+  /// Les prix maximum, ou `null` tant qu'ils ne sont pas installés.
+  Bareme? get bareme => _memo<List<Bareme>>(FluxAdmin.parametres, () {
+    for (final doc in _read(FluxAdmin.parametres)) {
+      if (doc.reference.path == cheminBareme && doc.data() != null) {
+        return [Bareme.depuis(doc.data()!)];
+      }
+    }
+    return const [];
+  }).firstOrNull;
 
   /// Les comptes qui ont envoyé un dossier, les demandes récentes d'abord.
   List<Compte> get dossiers => _memo(

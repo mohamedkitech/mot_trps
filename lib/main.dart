@@ -6,7 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sentry_flutter/sentry_flutter.dart' show SentryWidget;
 // Les espaces admin et support ne servent qu'à l'équipe : ils sont
 // téléchargés à la première visite de leur page, pas au démarrage du site.
-import 'package:trips/administrateur/home_admin.dart' deferred as admin;
+import 'package:trips/administrateur/home_admin.dart'
+    deferred as administrators;
 import 'package:trips/connexion/login.dart';
 import 'package:trips/connexion/signup.dart';
 import 'package:trips/controller/suivi_erreurs.dart';
@@ -25,6 +26,7 @@ import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/visiteur/condition.dart';
 import 'package:trips/visiteur/contact.dart';
 import 'package:trips/visiteur/home_visiteur.dart';
+import 'package:trips/visiteur/page_introuvable.dart';
 import 'package:trips/visiteur/politique.dart';
 import 'package:trips/visiteur/propos.dart';
 import 'package:trips/widgets/navigation.dart';
@@ -81,7 +83,7 @@ final tripsPages = <String, WidgetBuilder>{
   messagesRoute: (_) => const Messagerie(),
   profilRoute: (_) => const Profil(),
   adminRoute: (_) =>
-      _ADemande(admin.loadLibrary, () => admin.HomeAdmin()),
+      _ADemande(administrators.loadLibrary, () => administrators.HomeAdmin()),
   supportRoute: (_) =>
       _ADemande(support.loadLibrary, () => support.HomeSupport()),
 };
@@ -119,6 +121,22 @@ class _ADemandeState extends State<_ADemande> {
   );
 }
 
+/// La page d'une adresse, sans ce qui suit « ? » ni la barre finale.
+/// `null` quand aucune page ne correspond.
+String? _pageDe(String? name) {
+  var path = (name ?? '/').split('?').first.split('#').first.trim();
+  if (path.isEmpty) path = '/';
+  if (path.length > 1 && path.endsWith('/')) {
+    path = path.substring(0, path.length - 1);
+  }
+  return tripsPages.containsKey(path) ? path : null;
+}
+
+Route<void> _introuvable(String? name) => MaterialPageRoute<void>(
+  settings: RouteSettings(name: name),
+  builder: (_) => PageIntrouvable(adresse: name),
+);
+
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -137,17 +155,19 @@ class MyApp extends StatelessWidget {
     // Une adresse ouverte directement n'affiche que sa page. Sans cela,
     // Flutter construirait aussi l'accueil, caché dessous.
     onGenerateInitialRoutes: (name) {
-      final known = tripsPages.containsKey(name) ? name : '/';
+      final known = _pageDe(name);
       return [
-        MaterialPageRoute<void>(
-          settings: RouteSettings(name: known),
-          builder: tripsPages[known]!,
-        ),
+        if (known == null)
+          _introuvable(name)
+        else
+          MaterialPageRoute<void>(
+            settings: RouteSettings(name: known),
+            builder: tripsPages[known]!,
+          ),
       ];
     },
-    onUnknownRoute: (_) => MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '/'),
-      builder: tripsPages['/']!,
-    ),
+    // Une adresse inconnue le dit, au lieu de ramener sans un mot à
+    // l'accueil.
+    onUnknownRoute: (settings) => _introuvable(settings.name),
   );
 }

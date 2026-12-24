@@ -223,10 +223,30 @@ service cloud.firestore {
             == resource.data.get('nombre_reservations', 0) + before - after;
       }
 
+      // Le prix par place ne dépasse pas le prix maximum du trajet, rangé
+      // par l'équipe dans parametres/plafonds. Dans une même ville, le
+      // départ et l'arrivée sont deux lieux différents.
+      function priceCapped(data) {
+        let bareme = get(/databases/$(database)/documents/parametres/plafonds).data;
+        let from = data.ville_depart.nom_ville_dep;
+        let to = data.ville_arrivee.nom_ville_arr;
+        let caps = bareme.plafonds;
+        let cap = from == to
+          ? bareme.meme_lieu
+          : caps.get(from + '|' + to, caps.get(to + '|' + from, 0));
+        return from is string && to is string
+          && data.voiture.prix is number
+          && data.voiture.prix > 0
+          && data.voiture.prix <= cap
+          && (from != to
+            || data.ville_depart.lieu_depart != data.ville_arrivee.lieu_arrivee);
+      }
+
       allow read: if signedIn();
       allow create: if signedIn()
         && request.resource.data.id_conducteur == request.auth.uid
         && driverChecked()
+        && priceCapped(request.resource.data)
         && !cancelled(request.resource.data)
         && !flag(request.resource.data, 'terminer')
         && !flag(request.resource.data, 'commencer');
@@ -425,6 +445,13 @@ service cloud.firestore {
       allow read: if signedIn();
       allow update: if isAdmin() || (signedIn() && addsOnePlace());
       allow create, delete: if isAdmin();
+    }
+
+    // --- Paramètres : le barème des prix maximum -------------------------------
+
+    match /parametres/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
     }
 
     // --- Réclamations, problèmes, remboursements ------------------------------

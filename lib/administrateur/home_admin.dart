@@ -3,6 +3,7 @@ import 'package:trips/administrateur/admin_widgets.dart';
 import 'package:trips/administrateur/avis.dart';
 import 'package:trips/administrateur/bureau.dart';
 import 'package:trips/administrateur/coquille.dart';
+import 'package:trips/administrateur/plafonds.dart';
 import 'package:trips/administrateur/probleme.dart';
 import 'package:trips/administrateur/reclamation.dart';
 import 'package:trips/administrateur/remboursement.dart';
@@ -31,6 +32,7 @@ class HomeAdmin extends StatelessWidget {
       OngletAdmin.voitures: VoitureAdm(),
       OngletAdmin.avis: AvisAdm(),
       OngletAdmin.villes: VillesAdn(),
+      OngletAdmin.plafonds: PlafondsAdmin(),
     },
   );
 }

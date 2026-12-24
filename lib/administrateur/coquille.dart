@@ -26,6 +26,7 @@ const _tabs = [
   (OngletAdmin.voitures, 'Voitures', Icons.directions_car_outlined),
   (OngletAdmin.avis, 'Avis', Icons.star_outline_rounded),
   (OngletAdmin.villes, 'Villes', Icons.location_city_outlined),
+  (OngletAdmin.plafonds, 'Prix maximum', Icons.price_check_rounded),
 ];
 
 const _sidebarWidth = 252.0;
@@ -280,6 +281,15 @@ class _Volet extends StatelessWidget {
       TypeDemande.remboursement,
     ),
     OngletAdmin.voitures => EspaceAdmin.instance.voituresAVerifier.length,
+    // Sans barème, aucun trajet ne peut être publié ; une ville sans distance
+    // bloque les trajets qui la touchent.
+    OngletAdmin.plafonds => switch (EspaceAdmin.instance.bareme) {
+      null => EspaceAdmin.instance.charge(FluxAdmin.parametres) ? 1 : 0,
+      final bareme =>
+        EspaceAdmin.instance.villes
+            .where((city) => !bareme.connait(city.nom))
+            .length,
+    },
     _ => 0,
   };
 }

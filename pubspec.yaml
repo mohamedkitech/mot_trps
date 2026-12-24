@@ -72,6 +72,7 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/donnees/
 
   fonts:
     - family: Bricolage

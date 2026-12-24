@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:trips/controller/avis_service.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/modeles.dart';
+import 'package:trips/controller/plafonds.dart';
 import 'package:trips/controller/session.dart';
 
 /// Les listes suivies en direct pour le compte connecté.
@@ -32,6 +33,9 @@ enum Flux {
 
   /// Les villes desservies et leurs points de rendez-vous.
   villes,
+
+  /// Les réglages publics : le barème des prix maximum.
+  parametres,
 }
 
 /// Tout ce que le compte connecté voit de ses voyages, en direct. Les pages
@@ -261,7 +265,18 @@ class EspaceMembre extends ChangeNotifier {
     if (_citiesOpen || _uid.isEmpty) return;
     _citiesOpen = true;
     _follow(Flux.villes, Base.firestore.collection('villes'));
+    _follow(Flux.parametres, Base.firestore.collection('parametres'));
   }
+
+  /// Les prix maximum, ou `null` tant que l'équipe ne les a pas installés.
+  Bareme? get bareme => _memo<List<Bareme>>(Flux.parametres, () {
+    for (final doc in _read(Flux.parametres)) {
+      if (doc.reference.path == cheminBareme && doc.data() != null) {
+        return [Bareme.depuis(doc.data()!)];
+      }
+    }
+    return const [];
+  }).firstOrNull;
 
   List<Ville> get villes => _memo(
     Flux.villes,

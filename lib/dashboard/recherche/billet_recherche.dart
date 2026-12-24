@@ -51,20 +51,11 @@ class BilletRechercheDirecte extends StatelessWidget {
       ),
     );
     if (picked == null) return;
-    // Choisir la ville d'en face inverse le trajet plutôt que de le bloquer.
-    if (from) {
-      onChanged(
-        picked.isNotEmpty && Filtre.memeVille(picked, filtre.arrivee)
-            ? filtre.inverse
-            : filtre.avec(depart: picked),
-      );
-    } else {
-      onChanged(
-        picked.isNotEmpty && Filtre.memeVille(picked, filtre.depart)
-            ? filtre.inverse
-            : filtre.avec(arrivee: picked),
-      );
-    }
+    // Le départ et l'arrivée peuvent être la même ville : un trajet d'un
+    // quartier à l'autre de Cocody, par exemple.
+    onChanged(
+      from ? filtre.avec(depart: picked) : filtre.avec(arrivee: picked),
+    );
   }
 
   Future<void> _pickDate(BuildContext context) async {

@@ -29,6 +29,7 @@ enum OngletAdmin {
   voitures,
   avis,
   villes,
+  plafonds,
 }
 
 /// La page ouverte. La changer suffit pour naviguer d'un registre à l'autre.

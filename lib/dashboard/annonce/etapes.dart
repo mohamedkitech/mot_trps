@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/formats.dart';
@@ -80,8 +79,6 @@ class EtapeTrajet extends StatelessWidget {
       onChanged: onChanged,
       validator: (value) => value == null
           ? 'Choisissez la ville ${arrival ? 'd’arrivée' : 'de départ'}.'
-          : arrival && b.memeVille
-          ? 'L’arrivée doit être dans une autre ville.'
           : null,
     );
     Widget place(
@@ -107,7 +104,10 @@ class EtapeTrajet extends StatelessWidget {
           ? _nouveauLieu(context, b, ville, arrival: arrival)
           : onChanged(value),
       validator: (value) => value != null && value != _autreLieu
-          ? null
+          ? (arrival && b.memeLieu
+                ? 'Dans la même ville, choisissez un point d’arrivée '
+                      'différent du départ.'
+                : null)
           : ville.isEmpty
           ? 'Choisissez d’abord la ville.'
           : 'Choisissez un lieu, ou ajoutez-en un avec « Autre lieu ».',
@@ -454,23 +454,9 @@ class EtapeVoiture extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 26),
-        const Text('Votre prix', style: _question),
+        const Text('Votre prix par place', style: _question),
         const SizedBox(height: 12),
-        TextFormField(
-          controller: b.prix,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [
-            FilteringTextInputFormatter.allow(RegExp(r'[\d\s.,]')),
-            LengthLimitingTextInputFormatter(10),
-          ],
-          decoration: const InputDecoration(
-            labelText: 'Prix par place',
-            suffixText: 'FCFA',
-            prefixIcon: Icon(Icons.payments_outlined, size: 21),
-          ),
-          validator: (_) =>
-              b.prixSaisi == null ? 'Saisissez un prix supérieur à 0.' : null,
-        ),
+        _Prix(b),
         if (hint != null || (price != null && b.voiture != null)) ...[
           const SizedBox(height: 10),
           Text(
@@ -492,7 +478,7 @@ class EtapeVoiture extends StatelessWidget {
           runSpacing: 10,
           children: [
             for (final (value, label, icon) in const [
-              (Brouillon.surLeSite, 'Sur le site', Icons.credit_card_rounded),
+              // (Brouillon.surLeSite, 'Sur le site', Icons.credit_card_rounded),
               (
                 Brouillon.comptant,
                 'En espèces, au départ',
@@ -537,6 +523,187 @@ class EtapeVoiture extends StatelessWidget {
         ? 'Écrivez l’immatriculation.'
         : null,
   );
+}
+
+/// Le prix par place, choisi au curseur (à la souris ou au doigt), de 100 en
+/// 100 FCFA jusqu'au prix maximum du trajet. Les boutons moins et plus
+/// l'ajustent finement.
+class _Prix extends StatefulWidget {
+  const _Prix(this.b);
+
+  final Brouillon b;
+
+  @override
+  State<_Prix> createState() => _PrixState();
+}
+
+class _PrixState extends State<_Prix> {
+  int? _plafondVu;
+
+  Brouillon get b => widget.b;
+
+  /// Un nouveau plafond : un prix vide reçoit une proposition, un prix trop
+  /// haut redescend au plafond.
+  void _ajuster(int cap) {
+    if (!mounted || b.plafond != cap) return;
+    final price = b.prixSaisi;
+    if (price == null) {
+      b.choisirPrix(Brouillon.prixPropose(cap));
+    } else if (price > cap) {
+      b.choisirPrix(cap);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final espace = EspaceMembre.instance;
+    final cap = b.plafond;
+    if (cap != null && cap != _plafondVu) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _ajuster(cap));
+    }
+    _plafondVu = cap;
+    return FormField<int>(
+      validator: (_) {
+        if (b.villeDepart.isEmpty || b.villeArrivee.isEmpty) {
+          return 'Choisissez d’abord le départ et l’arrivée.';
+        }
+        if (cap == null) return _sansPlafond;
+        final price = b.prixSaisi;
+        if (price == null) return 'Choisissez votre prix avec le curseur.';
+        return price > cap
+            ? 'Le prix ne peut pas dépasser ${montant(cap)} pour ce trajet.'
+            : null;
+      },
+      builder: (field) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (b.villeDepart.isEmpty || b.villeArrivee.isEmpty)
+            const Text(
+              'Choisissez d’abord le départ et l’arrivée : le prix maximum '
+              'en dépend.',
+              style: _aide,
+            )
+          else if (espace.erreur(Flux.parametres) != null)
+            EtatErreur(
+              'Le prix maximum ne se charge pas. Vérifiez votre connexion, '
+              'puis réessayez.',
+              reessayer: espace.reessayer,
+            )
+          else if (!espace.charge(Flux.parametres))
+            const Text('Lecture du prix maximum…', style: _aide)
+          else if (cap == null)
+            Text(_sansPlafond, style: _aide)
+          else
+            _curseur(cap),
+          if (field.errorText case final error?) ...[
+            const SizedBox(height: 8),
+            Text(
+              error,
+              style: const TextStyle(
+                color: TripsColors.tomatoDark,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String get _sansPlafond =>
+      'Ce trajet n’a pas encore de prix maximum : la publication est '
+      'impossible pour l’instant. Contactez l’équipe YaPlace pour '
+      'l’ajouter.';
+
+  Widget _curseur(int cap) {
+    final stops = Brouillon.paliers(cap);
+    final price = (b.prixSaisi ?? Brouillon.prixPropose(cap)).clamp(0, cap);
+    // Le palier le plus proche du prix actuel.
+    var index = 0;
+    for (var i = 0; i < stops.length; i++) {
+      if ((stops[i] - price).abs() < (stops[index] - price).abs()) index = i;
+    }
+    final value = b.prixSaisi == null ? stops[index] : price.toInt();
+    void choose(int i) => b.choisirPrix(stops[i.clamp(0, stops.length - 1)]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            PaperIconButton(
+              icon: Icons.remove_rounded,
+              tooltip: 'Baisser de ${Brouillon.pasPrix} FCFA',
+              onPressed: index > 0 ? () => choose(index - 1) : null,
+            ),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  montant(value),
+                  textAlign: TextAlign.center,
+                  style: TripsType.display(32, height: 1.1),
+                ),
+              ),
+            ),
+            PaperIconButton(
+              icon: Icons.add_rounded,
+              tooltip: 'Monter de ${Brouillon.pasPrix} FCFA',
+              onPressed: index < stops.length - 1
+                  ? () => choose(index + 1)
+                  : null,
+            ),
+          ],
+        ),
+        if (stops.length > 1)
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 8,
+              activeTrackColor: TripsColors.forest,
+              inactiveTrackColor: TripsColors.sageMist,
+              thumbColor: TripsColors.tomato,
+              overlayColor: TripsColors.tomato.withValues(alpha: .16),
+              tickMarkShape: SliderTickMarkShape.noTickMark,
+              showValueIndicator: ShowValueIndicator.onDrag,
+              valueIndicatorColor: TripsColors.forest,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13),
+            ),
+            child: Slider(
+              value: index.toDouble(),
+              max: (stops.length - 1).toDouble(),
+              divisions: stops.length - 1,
+              label: montant(stops[index]),
+              semanticFormatterCallback: (position) =>
+                  montant(stops[position.round()]),
+              onChanged: (position) => choose(position.round()),
+            ),
+          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(montant(stops.first), style: _aide)),
+            const SizedBox(width: 12),
+            Expanded(
+              flex: 2,
+              child: Text(
+                'Maximum ${montant(cap)}',
+                textAlign: TextAlign.end,
+                style: _aide,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          insecable(
+            'Prix maximum pour ${b.villeDepart} → ${b.villeArrivee} : '
+            '${montant(cap)} (${b.calculPlafond}).',
+          ),
+          style: _aide,
+        ),
+      ],
+    );
+  }
 }
 
 class _Voiture extends StatelessWidget {
@@ -652,6 +819,7 @@ class EtapeBord extends StatelessWidget {
       const SizedBox(height: 4),
       PaperToggle(
         label: 'Un sac de voyage',
+        detail: 'sac au dos ou sac a main',
         icon: Icons.shopping_bag_outlined,
         value: b.sacVoyage,
         onChanged: (value) => b.changer(() {
@@ -661,6 +829,7 @@ class EtapeBord extends StatelessWidget {
       ),
       PaperToggle(
         label: 'Plusieurs bagages',
+        detail: 'grande valise',
         icon: Icons.luggage_outlined,
         value: b.plusieursBagages,
         onChanged: (value) => b.changer(() {
@@ -753,7 +922,8 @@ class EtapeRelire extends StatelessWidget {
           icone: Icons.event_seat_outlined,
           valeur:
               '${pluriel(b.places, 'place')} à ${montant(price)}'
-              '${b.places > 1 ? ', soit ${montant(price * b.places)} si tout est réservé' : ''}',
+              '${b.places > 1 ? ', soit ${montant(price * b.places)} si tout est réservé' : ''}'
+              '${b.plafond == null ? '' : '\nPrix maximum de ce trajet : ${montant(b.plafond!)}'}',
         ),
         Donnee(
           label: 'Paiement',

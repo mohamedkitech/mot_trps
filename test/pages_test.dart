@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,9 +8,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/administrateur/admin_widgets.dart';
 import 'package:trips/controller/base.dart';
+import 'package:trips/controller/espace_membre.dart';
+import 'package:trips/controller/plafonds.dart';
 import 'package:trips/controller/session.dart';
+import 'package:trips/dashboard/annonce/brouillon.dart';
+import 'package:trips/dashboard/annonce/etapes.dart';
 import 'package:trips/dashboard/app_drawer.dart';
 import 'package:trips/main.dart';
+import 'package:trips/papier/pieces.dart';
+import 'package:trips/theme/trips_theme.dart';
 
 /// Chaque page du site s'ouvre sans erreur ni débordement, sur téléphone et
 /// sur ordinateur, avec le nom de la personne connectée.
@@ -39,6 +46,17 @@ const _membre = [
 Future<void> _remplir() async {
   final db = FakeFirebaseFirestore();
   Base.firestore = db;
+  final depart = DepartBareme.depuis(
+    jsonDecode(File(fichierBaremeInitial).readAsStringSync())
+        as Map<String, dynamic>,
+  );
+  await db.doc(cheminBareme).set(depart.bareme.versDocument(auteur: 'test'));
+  for (final place in depart.lieux.take(6)) {
+    await db.collection('villes').add({
+      'nom_ville': place.nom,
+      'lieux_ville': place.lieux,
+    });
+  }
   for (final (id, name, role) in [
     ('admin', 'Aïcha Bamba', 'admin'),
     ('awa', 'Awa Koné', 'mixte'),
@@ -187,6 +205,113 @@ void main() {
         await close(tester);
       });
     }
+  }
+
+  for (final size in [_tailles.first, _tailles.last]) {
+    testWidgets('une adresse inconnue le dit, ${size.width.toInt()} px', (
+      tester,
+    ) async {
+      await _remplir();
+      TripsSession.instance.simuler(uid: '');
+      await open(tester, '/nimporte-quoi', size);
+      expect(tester.takeException(), isNull);
+      expect(find.text('Cette page n’existe pas'), findsOneWidget);
+      expect(find.textContaining('/nimporte-quoi'), findsOneWidget);
+      await close(tester);
+    });
+  }
+
+  testWidgets('une adresse suivie de paramètres ouvre sa page', (tester) async {
+    await _remplir();
+    TripsSession.instance.simuler(uid: '');
+    await open(tester, '/connexion?source=courriel', _tailles.last);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Cette page n’existe pas'), findsNothing);
+    await close(tester);
+  });
+
+  for (final size in [_tailles.first, _tailles.last]) {
+    testWidgets('prix maximum, tous les onglets, ${size.width.toInt()} px', (
+      tester,
+    ) async {
+      await _remplir();
+      TripsSession.instance.simuler(uid: 'admin', email: 'a@exemple.ci');
+      ongletAdmin.value = OngletAdmin.plafonds;
+      await open(tester, adminRoute, size);
+      expect(tester.takeException(), isNull);
+      Finder onglet(String label) => find.descendant(
+        of: find.byType(PaperTabs),
+        matching: find.text(label),
+      );
+      for (final tab in ['Entre villes', 'Entre communes', 'À compléter']) {
+        await tester.ensureVisible(onglet(tab));
+        await tester.tap(onglet(tab));
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+        expect(tester.takeException(), isNull, reason: tab);
+      }
+      // Une distance modifiée ouvre la barre d'enregistrement.
+      await tester.tap(onglet('Entre communes'));
+      await tester.pump(const Duration(milliseconds: 300));
+      final field = find.byType(TextFormField).first;
+      await tester.ensureVisible(field);
+      await tester.enterText(field, '3');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Changements non enregistrés'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+
+    testWidgets('le prix se choisit au curseur, ${size.width.toInt()} px', (
+      tester,
+    ) async {
+      await _remplir();
+      TripsSession.instance.simuler(uid: 'awa', email: 'awa@exemple.ci');
+      EspaceMembre.instance.ouvrirVilles();
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final b = Brouillon()
+        ..villeDepart = 'Abidjan'
+        ..villeArrivee = 'Bouaké'
+        ..voiture = Brouillon.louee;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTripsTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ListenableBuilder(
+                listenable: Listenable.merge([b, EspaceMembre.instance]),
+                builder: (context, _) => Form(child: EtapeVoiture(b)),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(tester.takeException(), isNull);
+      expect(b.plafond, 343 * 16);
+      // Un prix est proposé : les trois quarts du plafond.
+      expect(b.prixSaisi, 4100);
+      expect(find.textContaining('Maximum'), findsOneWidget);
+      await tester.ensureVisible(find.byType(Slider));
+      await tester.drag(find.byType(Slider), const Offset(2000, 0));
+      await tester.pump();
+      expect(b.prixSaisi, 343 * 16);
+      await tester.tap(find.byTooltip('Baisser de 100 FCFA'));
+      await tester.pump();
+      expect(b.prixSaisi, 5400);
+      expect(b.prixAccepte, isTrue);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      b.dispose();
+      await close(tester);
+    });
   }
 
   testWidgets('un membre n’entre pas dans l’administration', (tester) async {

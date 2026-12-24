@@ -113,6 +113,39 @@ class Brouillon extends ChangeNotifier {
           heure!.minute,
         );
 
+  /// Le prix maximum de ce trajet, ou `null` tant qu'il n'est pas connu.
+  int? get plafond => EspaceMembre.instance.bareme?.plafond(
+    _ville(villeDepart)?.nom ?? villeDepart,
+    _ville(villeArrivee)?.nom ?? villeArrivee,
+  );
+
+  /// Comment ce prix maximum est calculé.
+  String get calculPlafond =>
+      EspaceMembre.instance.bareme?.explication(
+        _ville(villeDepart)?.nom ?? villeDepart,
+        _ville(villeArrivee)?.nom ?? villeArrivee,
+      ) ??
+      '';
+
+  /// Les prix qu'on peut choisir au curseur : de 100 en 100, jusqu'au
+  /// plafond exact.
+  static List<int> paliers(int plafond) => [
+    for (var value = pasPrix; value < plafond; value += pasPrix) value,
+    plafond,
+  ];
+
+  static const pasPrix = 100;
+
+  /// Le prix proposé au départ : les trois quarts du plafond, à la centaine.
+  static int prixPropose(int plafond) => plafond <= pasPrix
+      ? plafond
+      : ((plafond * .75 / pasPrix).round() * pasPrix).clamp(pasPrix, plafond);
+
+  void choisirPrix(int value) {
+    if (prixSaisi == value) return;
+    prix.text = '$value';
+  }
+
   /// Le prix saisi, entier quand il tombe juste.
   num? get prixSaisi {
     final value = double.tryParse(
@@ -125,7 +158,7 @@ class Brouillon extends ChangeNotifier {
   bool get _trajetPret =>
       lieuxDepart.contains(lieuDepart) &&
       lieuxArrivee.contains(lieuArrivee) &&
-      !memeVille &&
+      !memeLieu &&
       (departLe?.isAfter(DateTime.now()) ?? false);
 
   bool get _voiturePrete =>
@@ -134,7 +167,13 @@ class Brouillon extends ChangeNotifier {
       plaque.text.trim().isNotEmpty &&
       (voiture != louee || couleur.isNotEmpty) &&
       places > 0 &&
-      prixSaisi != null;
+      prixAccepte;
+
+  /// Le prix est choisi et ne dépasse pas le plafond.
+  bool get prixAccepte {
+    final (price, cap) = (prixSaisi, plafond);
+    return price != null && cap != null && price <= cap;
+  }
 
   bool complete(int etape) => switch (etape) {
     0 => _trajetPret,
@@ -145,6 +184,13 @@ class Brouillon extends ChangeNotifier {
   bool get memeVille =>
       villeDepart.isNotEmpty &&
       sansAccents(villeDepart) == sansAccents(villeArrivee);
+
+  /// Le départ et l'arrivée au même endroit : un trajet dans la même ville
+  /// doit aller d'un lieu à un autre.
+  bool get memeLieu =>
+      memeVille &&
+      lieuDepart != null &&
+      sansAccents(lieuDepart!) == sansAccents(lieuArrivee ?? '');
 
   /// La première étape à reprendre, ou `null` quand tout est prêt.
   int? get etapeIncomplete => !_trajetPret
@@ -164,7 +210,7 @@ class Brouillon extends ChangeNotifier {
       heure != null,
       voiture != null,
       nom.text.trim().isNotEmpty && plaque.text.trim().isNotEmpty,
-      prixSaisi != null,
+      prixAccepte,
       etape > 2,
     ];
     return answers.where((done) => done).length / (answers.length + 1);
@@ -218,16 +264,15 @@ class Brouillon extends ChangeNotifier {
   // Remplissages
   // ---------------------------------------------------------------------------
 
+  // Le départ et l'arrivée peuvent être dans la même ville : un trajet de
+  // Riviera 2 à Angré reste dans Cocody.
   void choisirDepart(String city) => changer(() {
-    // Choisir la ville d'en face inverse le trajet.
-    if (sansAccents(city) == sansAccents(villeArrivee)) return _swap();
     if (city != villeDepart) lieuDepart = null;
     villeDepart = city;
     if (lieuxDepart.length == 1) lieuDepart = lieuxDepart.single;
   });
 
   void choisirArrivee(String city) => changer(() {
-    if (sansAccents(city) == sansAccents(villeDepart)) return _swap();
     if (city != villeArrivee) lieuArrivee = null;
     villeArrivee = city;
     if (lieuxArrivee.length == 1) lieuArrivee = lieuxArrivee.single;

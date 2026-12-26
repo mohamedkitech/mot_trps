@@ -35,26 +35,78 @@ class _SceneVoyageState extends State<SceneVoyage>
     duration: const Duration(milliseconds: 1500),
   );
 
-  /// Les ciseaux au repos claquent de temps en temps.
+  /// Les ciseaux au repos claquent deux fois de temps en temps. Entre deux,
+  /// rien ne tourne : une animation sans fin redessinerait toute la page
+  /// soixante fois par seconde, même immobile, et bloquerait les téléphones.
   late final _repos = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3600),
+    duration: const Duration(milliseconds: 900),
   );
+  static const _pause = Duration(seconds: 12);
+  Timer? _prochain;
+  ScrollPosition? _defilement;
+
+  /// Un téléphone trop lent pour l'ouverture la verrait saccader : on pose
+  /// alors l'affiche tout de suite, et les ciseaux restent immobiles.
+  bool _lent = false;
+  final _chrono = Stopwatch();
+  int _images = 0;
+
+  /// Le temps laissé aux quatre premières images : quinze par seconde.
+  static const _delai = Duration(milliseconds: 240);
+
+  void _observer() {
+    if (_lent || _images > 4) return;
+    // La première image, toujours longue, ne compte pas.
+    if (_images++ == 0) {
+      _chrono.start();
+    } else if (_chrono.elapsed > _delai) {
+      _lent = true;
+      _intro.value = 1;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _intro.addListener(_observer);
+    _intro.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _claquer();
+    });
+    _repos.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _patienter();
+    });
+  }
+
+  void _patienter() {
+    _prochain?.cancel();
+    if (!mounted || reduceMotion(context)) return;
+    _prochain = Timer(_pause, _claquer);
+  }
+
+  void _claquer() {
+    if (!mounted || _lent || reduceMotion(context)) return;
+    // Une fois la coupe commencée, c'est le défilement qui les anime.
+    if ((_defilement?.pixels ?? 0) > 4) return _patienter();
+    unawaited(_repos.forward(from: 0));
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _defilement = Scrollable.of(context).position;
     if (reduceMotion(context)) {
+      _prochain?.cancel();
       _intro.value = 1;
       _repos.stop();
     } else if (_intro.value == 0 && !_intro.isAnimating) {
       unawaited(_intro.forward());
-      unawaited(_repos.repeat());
     }
   }
 
   @override
   void dispose() {
+    _prochain?.cancel();
     _intro.dispose();
     _repos.dispose();
     _monde.dispose();
@@ -76,18 +128,22 @@ class _SceneVoyageState extends State<SceneVoyage>
           final cadre = CadreMonde(size);
           return Stack(
             children: [
+              // Le décor, l'affiche et les ciseaux ont chacun leur calque :
+              // bouger l'un ne repeint pas les autres.
               Positioned.fill(
-                child: CustomPaint(
-                  painter: PaperPainter(
-                    repaint: progress,
-                    (canvas, size) => _monde.peindre(
-                      canvas,
-                      size,
-                      s: math.max(0, progress.value),
-                      swing: progress.swing,
-                      speed: progress.speed,
-                      ratio: ratio,
-                      coupeY: affiche.coupe,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: PaperPainter(
+                      repaint: progress,
+                      (canvas, size) => _monde.peindre(
+                        canvas,
+                        size,
+                        s: math.max(0, progress.value),
+                        swing: progress.swing,
+                        speed: progress.speed,
+                        ratio: ratio,
+                        coupeY: affiche.coupe,
+                      ),
                     ),
                   ),
                 ),
@@ -111,21 +167,23 @@ class _SceneVoyageState extends State<SceneVoyage>
                     to: affiche.feuille.right,
                     cut: Voyage.coupe,
                     open: Voyage.envol,
-                    child: _Feuille(affiche),
+                    child: RepaintBoundary(child: _Feuille(affiche)),
                   ),
                 ),
               ),
               Positioned.fill(
                 child: IgnorePointer(
-                  child: CustomPaint(
-                    painter: PaperPainter(
-                      repaint: Listenable.merge([progress, _intro, _repos]),
-                      (canvas, size) => _outils(
-                        canvas,
-                        size,
-                        affiche,
-                        math.max(0, progress.value),
-                        ratio,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: PaperPainter(
+                        repaint: Listenable.merge([progress, _intro, _repos]),
+                        (canvas, size) => _outils(
+                          canvas,
+                          size,
+                          affiche,
+                          math.max(0, progress.value),
+                          ratio,
+                        ),
                       ),
                     ),
                   ),
@@ -180,9 +238,8 @@ class _SceneVoyageState extends State<SceneVoyage>
         affiche.feuille.left - 30 + (affiche.feuille.width + 70) * coupe;
     final enter = spring(interval(_intro.value, .45, 1));
     final x = math.max(from, tip - affiche.ciseaux * 62);
-    // Deux coups dans le vide, puis une pause.
-    final beat = _repos.value * 8;
-    final idle = beat < 2 ? math.sin(beat * math.pi).abs() : 0.0;
+    // Deux coups dans le vide.
+    final idle = math.sin(_repos.value * 2 * math.pi).abs();
     paintTravellingScissors(
       canvas,
       x: math.min(x, to) - (1 - enter) * 320 + envol * size.width * .25,

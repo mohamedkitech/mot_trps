@@ -210,6 +210,7 @@ class _PinnedSceneState extends State<PinnedScene>
   double _target = -1;
   bool _reduced = false;
   bool _ready = false;
+  bool _premiere = true;
 
   @override
   void didChangeDependencies() {
@@ -263,6 +264,8 @@ class _PinnedSceneState extends State<PinnedScene>
       _progress.value = widget.still;
       return;
     }
+    final premiere = _premiere;
+    _premiere = false;
     final raw = (position.pixels - _start) / _screen;
     final target = raw.clamp(-1.0, widget.length + 1);
     final outside = raw <= -1 || raw >= widget.length + 1;
@@ -279,8 +282,11 @@ class _PinnedSceneState extends State<PinnedScene>
     }
     if (!_ticker.isActive) {
       _last = Duration.zero;
-      // En entrant dans l'écran, on part de la bonne position.
-      if ((_progress.value - target).abs() > 1.2) _progress.value = target;
+      // À l'ouverture de la page, ou en entrant dans l'écran, on part de la
+      // bonne position.
+      if (premiere || (_progress.value - target).abs() > 1.2) {
+        _progress.value = target;
+      }
       _ticker.start();
     }
   }
@@ -462,34 +468,57 @@ class PaperSprite {
   }
 }
 
-/// Les pièces d'une scène. Elles sont préparées une par image affichée, pour
-/// que la page réponde dès son ouverture.
+/// Les pièces d'une scène. Elles sont préparées une à une, quand la page est
+/// au repos, pour qu'elle réponde dès son ouverture. Une pièce demandée avant
+/// son tour est préparée au moment de la peindre.
 class SpriteAtelier {
   final _sprites = <Object, PaperSprite>{};
-  bool _disposed = false;
+  Timer? _suivante;
+
+  /// Laisse le temps à l'ouverture de la page de se jouer.
+  static const _attente = Duration(milliseconds: 1800);
+
+  /// Entre deux pièces, la page peut répondre à un geste.
+  static const _respiration = Duration(milliseconds: 60);
 
   PaperSprite add(Object key, Rect bounds, void Function(Canvas canvas) draw) =>
       _sprites[key] = PaperSprite(bounds, draw);
 
   PaperSprite operator [](Object key) => _sprites[key]!;
 
-  /// Prépare tout, petit à petit.
-  void warmUp(double Function(Object key) scaleOf) {
-    final pending = _sprites.entries.toList();
-    void next(Duration _) {
-      if (_disposed || pending.isEmpty) return;
-      final entry = pending.removeAt(0);
-      entry.value.bake(scaleOf(entry.key));
-      SchedulerBinding.instance
-        ..addPostFrameCallback(next)
-        ..scheduleFrame();
+  /// Prépare petit à petit les pièces retenues par [seulement], puis
+  /// [ensuite]. Aucune image de la page n'est redessinée pour cela.
+  ///
+  /// [presse] : on en a besoin bientôt, on n'attend pas que la page soit au
+  /// repos.
+  void warmUp(
+    double Function(Object key) scaleOf, {
+    bool Function(Object key)? seulement,
+    Iterable<VoidCallback> ensuite = const [],
+    bool presse = false,
+  }) {
+    final pending = [
+      for (final MapEntry(:key, :value) in _sprites.entries)
+        if (seulement?.call(key) ?? true) () => value.bake(scaleOf(key)),
+      ...ensuite,
+    ];
+    var index = 0;
+    void next() {
+      // Une animation est en cours : on ne la fait pas saccader.
+      if (presse || SchedulerBinding.instance.transientCallbackCount == 0) {
+        pending[index++]();
+      }
+      if (index < pending.length) _suivante = Timer(_respiration, next);
     }
 
-    SchedulerBinding.instance.addPostFrameCallback(next);
+    _suivante?.cancel();
+    if (pending.isNotEmpty) {
+      _suivante = Timer(presse ? _respiration : _attente, next);
+    }
   }
 
   void dispose() {
-    _disposed = true;
+    _suivante?.cancel();
     for (final sprite in _sprites.values) {
       sprite.dispose();
     }
@@ -519,12 +548,11 @@ class CarSprites {
     ),
   );
 
-  void warmUp(double scale, {int passengers = 3}) {
-    _wheel.bake(scale);
-    for (var i = 0; i <= passengers; i++) {
-      _body(i).bake(scale);
-    }
-  }
+  /// Ce qu'il faut préparer d'avance, à confier à un [SpriteAtelier].
+  Iterable<VoidCallback> preparations(double scale, {int passengers = 3}) => [
+    () => _wheel.bake(scale),
+    for (var i = 1; i <= passengers; i++) () => _body(i).bake(scale),
+  ];
 
   void paint(
     Canvas canvas, {

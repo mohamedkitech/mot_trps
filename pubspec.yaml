@@ -81,6 +81,11 @@ flutter:
     - family: DMMono
       fonts:
         - asset: assets/fonts/DMMono-Medium.ttf
+    # Sur le web, Flutter télécharge Roboto (220 Ko) chez Google si aucune
+    # police ne porte ce nom. Le site ne s'en sert pas : on lui donne la nôtre.
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

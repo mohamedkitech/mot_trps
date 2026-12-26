@@ -5,6 +5,7 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="X-UA-Compatible" content="IE=Edge">
   <title>YaPlace</title>
   <meta name="description" content="YaPlace, le covoiturage entre les villes de Côte d’Ivoire. Cherchez un trajet, réservez votre place ou partagez la vôtre. Coupez les frais, pas la route.">
@@ -23,13 +24,19 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="manifest" href="manifest.json">
 
+  <!-- Le moteur d'affichage et Firebase viennent de ce serveur : la connexion
+       s'ouvre dès maintenant. -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+
   <style>
+    /* Bricolage Grotesque, réduite aux seules lettres de la phrase d'attente
+       (2 Ko au lieu de 400). Pour changer la phrase, refaire ce fichier :
+       fonttools varLib.instancer BricolageGrotesque.ttf wght=800 wdth=80 opsz=30
+       puis pyftsubset --text="…" --flavor=woff2. */
     @font-face {
-      font-family: "Bricolage";
-      src: url("assets/assets/fonts/BricolageGrotesque.ttf") format("truetype");
-      font-weight: 200 800;
-      font-stretch: 75% 100%;
-      font-display: block;
+      font-family: "Attente";
+      src: url("data:font/woff2;base64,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") format("woff2");
+      font-weight: 800;
     }
 
     html, body {
@@ -89,8 +96,7 @@
 
     #depart p {
       margin: 34px 24px 0;
-      font: 800 clamp(26px, 5vw, 44px)/1 "Bricolage", sans-serif;
-      font-stretch: 80%;
+      font: 800 clamp(26px, 5vw, 44px)/1 "Attente", sans-serif;
       letter-spacing: -.02em;
       text-align: center;
     }
@@ -111,9 +117,27 @@
       }
     }
   </style>
-  <!-- PostHog : mesure d'audience du site -->
+  <!-- PostHog : mesure d'audience du site. Ses fichiers (270 Ko) ne sont
+       téléchargés qu'une fois le site affiché. D'ici là, les événements sont
+       gardés en attente, aucun n'est perdu. Seule différence avec le code fourni
+       par PostHog : « apresAffichage » autour de l'ajout du script. -->
   <script>
-    !function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group identify setPersonProperties setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags resetGroups onFeatureFlags addFeatureFlagsHandler onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep markUserActivity".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+    function apresAffichage(suite) {
+      var fait = false;
+      function lancer() {
+        if (fait) return;
+        fait = true;
+        if (window.requestIdleCallback) requestIdleCallback(suite, { timeout: 3000 });
+        else setTimeout(suite, 0);
+      }
+      // L'ouverture de la page se joue d'abord.
+      window.addEventListener('flutter-first-frame', function () { setTimeout(lancer, 2500); });
+      // Si l'application ne s'affiche pas, la visite est mesurée quand même.
+      setTimeout(lancer, 15000);
+    }
+  </script>
+  <script>
+    !function(t,e){var o,n,p,r;e.__SV||(window.posthog && window.posthog.__loaded)||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}p||((p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",p.onerror=function(){p=null},apresAffichage(function(){(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r)}));var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],Object.defineProperty(u,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e}}),Object.defineProperty(u.people,"toString",{configurable:!0,enumerable:!0,writable:!0,value:function(){return u.toString(1)+".people (stub)"}}),o="init capture register register_once register_for_session unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group identify setPersonProperties setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags resetGroups onFeatureFlags addFeatureFlagsHandler onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep markUserActivity".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
     posthog.init('phc_tU74GEDgvpqvQkFee8tURjwzvAxpt9DhHXYS3bcZnrAX', {
         api_host: 'https://us.i.posthog.com',
         defaults: '2026-08-30',
@@ -122,7 +146,7 @@
 </head>
 <body>
   <div id="depart" role="status" aria-label="YaPlace se charge">
-    <img src="icons/voiture.png" alt="" width="300" height="190">
+    <img src="icons/voiture.webp" alt="" width="300" height="190" fetchpriority="high">
     <div class="route"></div>
     <p>Coupez les frais, pas la route.</p>
   </div>

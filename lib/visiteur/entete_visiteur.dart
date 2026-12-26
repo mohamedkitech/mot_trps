@@ -104,7 +104,9 @@ class EnteteVisiteur extends StatelessWidget implements PreferredSizeWidget {
                     MessageBell(size: compact ? 38 : 44, panelTop: height + 10),
                     const SizedBox(width: 12),
                     UserChip(compact: compact, panelTop: height + 10),
-                  ] else if (!compact) ...[
+                  ] else if (!compact && TripsSession.instance.restauree) ...[
+                    // Un membre ne voit pas ces boutons clignoter avant que
+                    // son compte soit retrouvé.
                     CutLink(
                       label: 'Se connecter',
                       weight: FontWeight.w800,

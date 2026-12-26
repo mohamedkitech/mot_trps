@@ -198,7 +198,10 @@ abstract final class PaperGrain {
             for (var i = 0; i < 3600; i++)
               Offset(random.nextInt(_size) + .5, random.nextInt(_size) + .5),
           ],
+          // Un point couvre un pixel exact : le lisser ne change rien à
+          // l'image et coûtait un quart de seconde à l'ouverture.
           Paint()
+            ..isAntiAlias = false
             ..strokeWidth = 1
             ..color = base.withValues(
               alpha: bucket * (tone == 0 ? .011 : .022),
@@ -206,6 +209,11 @@ abstract final class PaperGrain {
         );
       }
       // Les fibres : de courts filaments, répétés pour que la tuile raccorde.
+      // Une fibre fait 18 px au plus : on ignore ses copies hors de la tuile,
+      // qui prenaient l'essentiel du temps sans rien dessiner.
+      final visible = (Offset.zero & const Size.square(_size * 1.0)).inflate(
+        20,
+      );
       final fibre = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = .8
@@ -222,6 +230,7 @@ abstract final class PaperGrain {
         for (final dx in [-_size, 0, _size]) {
           for (final dy in [-_size, 0, _size]) {
             final origin = start.translate(dx.toDouble(), dy.toDouble());
+            if (!visible.contains(origin)) continue;
             final middle =
                 origin + Offset.fromDirection(angle + bend, length * .5);
             final end = origin + Offset.fromDirection(angle, length);

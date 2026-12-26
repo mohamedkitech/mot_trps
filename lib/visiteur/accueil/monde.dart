@@ -67,6 +67,7 @@ class Monde {
   final _atelier = SpriteAtelier();
   final _voiture = CarSprites();
   double _preparedFor = 0;
+  bool _toutPrepare = false;
 
   static const _periodeLoin = 1500.0;
   static const _periodePres = 1760.0;
@@ -277,12 +278,35 @@ class Monde {
   // Peinture
   // ---------------------------------------------------------------------------
 
-  void _preparer(double scale) {
-    if ((_preparedFor - scale).abs() / scale < .2) return;
-    _preparedFor = scale;
-    _atelier.warmUp((_) => scale);
-    _voiture.warmUp(scale, passengers: 4);
+  /// Prépare d'abord ce que le premier geste dévoile. Le reste du pays attend
+  /// que le voyage commence : beaucoup de visiteurs ne vont pas jusque-là.
+  void _preparer(double scale, {required bool parti}) {
+    if ((_preparedFor - scale).abs() / scale >= .2) {
+      _preparedFor = scale;
+      _toutPrepare = false;
+      _atelier.warmUp(
+        (_) => scale,
+        seulement: _dAbord,
+        ensuite: _voiture.preparations(scale, passengers: 1),
+      );
+    }
+    if (parti && !_toutPrepare) {
+      _toutPrepare = true;
+      _atelier.warmUp(
+        (_) => scale,
+        ensuite: _voiture.preparations(scale, passengers: 4),
+        presse: true,
+      );
+    }
   }
+
+  /// Ce qui se voit jusqu'à la première ville.
+  static bool _dAbord(Object key) => switch (key) {
+    'lune' || 'etoile' => false,
+    ('ville', final int i, _) ||
+    ('panneau' || 'voyageur', final int i) => i == 0,
+    _ => true,
+  };
 
   void peindre(
     Canvas canvas,
@@ -296,7 +320,7 @@ class Monde {
     final cadre = CadreMonde(size);
     final k = cadre.k;
     final scale = k * ratio;
-    _preparer(scale);
+    _preparer(scale, parti: s > .05);
     final ground = cadre.sol;
     final night = Voyage.nuit(s);
     final light = 1 - .3 * night;
@@ -311,6 +335,9 @@ class Monde {
       strength: 1 - interval(s, .95, 1.7),
       color: Color.lerp(TripsColors.sage, const Color(0xFF38452B), night)!,
     );
+    // Tant que les ciseaux n'ont rien coupé, l'affiche cache tout le reste :
+    // l'ouverture du site n'attend pas le dessin du soleil.
+    if (Voyage.coupe(s) <= 0) return;
 
     void sprite(
       Object key,

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/mesure.dart';
@@ -28,9 +27,19 @@ class TripsSession extends ChangeNotifier {
 
   void _start() {
     // Sans Firebase (tests d'interface), la session reste celle d'un visiteur.
-    if (_started || Firebase.apps.isEmpty) return;
+    if (_started || !Base.ouverte) return;
     _started = true;
     FirebaseAuth.instance.userChanges().listen(_onUser);
+  }
+
+  /// Firebase a fini de démarrer : on sait tout de suite si quelqu'un était
+  /// connecté. S'il a échoué, la session reste celle d'un visiteur.
+  void reprendre() {
+    if (Base.ouverte) {
+      _onUser(FirebaseAuth.instance.currentUser);
+    } else {
+      notifyListeners();
+    }
   }
 
   /// Ouvre une session sans authentification, pour les tests.
@@ -86,7 +95,7 @@ class TripsSession extends ChangeNotifier {
 
   /// On sait si quelqu'un est connecté. Au chargement de la page, Firebase met
   /// un instant à retrouver la session précédente.
-  bool get restauree => _restored || !Base.disponible;
+  bool get restauree => _restored || !(Base.disponible || Base.enDemarrage);
 
   String get uid => _uid;
   bool get signedIn => _uid.isNotEmpty;

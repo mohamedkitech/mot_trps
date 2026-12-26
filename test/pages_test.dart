@@ -124,6 +124,7 @@ Future<void> _chargerPolices() async {
 
 void main() {
   setUpAll(_chargerPolices);
+  setUpAll(chargerTousLesMorceaux);
 
   Future<void> open(WidgetTester tester, String route, Size size) async {
     tester.view
@@ -217,6 +218,29 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Cette page n’existe pas'), findsOneWidget);
       expect(find.textContaining('/nimporte-quoi'), findsOneWidget);
+      await close(tester);
+    });
+  }
+
+  for (final size in [_tailles.first, _tailles.last]) {
+    testWidgets('l’accueil au repos ne redessine rien, '
+        '${size.width.toInt()} px', (tester) async {
+      await _remplir();
+      TripsSession.instance.simuler(uid: '');
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MyApp(key: UniqueKey()));
+      // L'ouverture se joue, les ciseaux claquent, le décor se prépare.
+      for (var i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      // Une animation sans fin bloquerait les téléphones et viderait leur
+      // batterie.
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      expect(tester.takeException(), isNull);
       await close(tester);
     });
   }

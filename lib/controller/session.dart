@@ -25,6 +25,11 @@ class TripsSession extends ChangeNotifier {
   Map<String, dynamic> _profile = const {};
   bool _loaded = false;
 
+  /// Pourquoi la session vient d'être fermée d'office, ou `null`. La page de
+  /// connexion l'affiche : la fermeture peut survenir pendant qu'elle lit
+  /// encore le profil, et Firestore ne répond alors que « accès refusé ».
+  String? fermeture;
+
   void _start() {
     // Sans Firebase (tests d'interface), la session reste celle d'un visiteur.
     if (_started || !Base.ouverte) return;
@@ -82,6 +87,7 @@ class TripsSession extends ChangeNotifier {
               // Suspendu ou archivé par l'équipe : la session se ferme tout
               // de suite, même si Firebase Auth n'a pas encore bloqué le
               // compte.
+              fermeture = motifBlocage(_profile);
               if (bloque && _user != null) unawaited(signOut());
             },
             onError: (Object _) {
@@ -116,12 +122,19 @@ class TripsSession extends ChangeNotifier {
   bool get isAdmin => roleEstAdmin(_profile['role']);
 
   /// Le compte est suspendu ou archivé.
-  bool get bloque {
-    final status = _profile['accountStatus']?.toString().toLowerCase() ?? '';
-    return _profile['suspended'] == true ||
+  bool get bloque => motifBlocage(_profile) != null;
+
+  /// Ce qu'on dit à une personne dont le compte est suspendu ou archivé ;
+  /// `null` si le compte est utilisable.
+  static String? motifBlocage(Map<String, dynamic> profile) {
+    final status = profile['accountStatus']?.toString().toLowerCase() ?? '';
+    if (status == 'deleted') return 'Ce compte a été supprimé.';
+    if (profile['suspended'] == true ||
         status == 'suspended' ||
-        status == 'suspendu' ||
-        status == 'deleted';
+        status == 'suspendu') {
+      return 'Ce compte est suspendu. Contactez l’assistance YaPlace.';
+    }
+    return null;
   }
 
   bool get isVerified =>

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:trips/controller/session.dart';
 import 'package:trips/controller/verification_service.dart';
 
 class AuthService {
@@ -93,6 +94,7 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    final session = TripsSession.instance..fermeture = null;
     final credential = await _auth.signInWithEmailAndPassword(
       email: email.trim(),
       password: password,
@@ -102,7 +104,14 @@ class AuthService {
       throw StateError('Firebase n’a pas retourné le compte connecté.');
     }
 
-    final profile = await _firestore.collection('users').doc(user.uid).get();
+    final DocumentSnapshot<Map<String, dynamic>> profile;
+    try {
+      profile = await _firestore.collection('users').doc(user.uid).get();
+    } on FirebaseException {
+      // La session a pu fermer un compte suspendu pendant cette lecture.
+      if (session.fermeture case final motif?) throw StateError(motif);
+      rethrow;
+    }
     final data = profile.data();
     if (!profile.exists || data == null) {
       await _auth.signOut();
@@ -111,16 +120,9 @@ class AuthService {
       );
     }
 
-    final accountStatus = data['accountStatus']?.toString().toLowerCase();
-    if (data['suspended'] == true ||
-        accountStatus == 'suspended' ||
-        accountStatus == 'deleted') {
+    if (TripsSession.motifBlocage(data) case final motif?) {
       await _auth.signOut();
-      throw StateError(
-        accountStatus == 'deleted'
-            ? 'Ce compte a été supprimé.'
-            : 'Ce compte est suspendu. Contactez l’assistance YaPlace.',
-      );
+      throw StateError(motif);
     }
 
     final phoneNumber = data['numero']?.toString().trim() ?? '';

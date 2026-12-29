@@ -77,7 +77,8 @@ class TripsSession extends ChangeNotifier {
       _profileListener = Base.firestore
           .collection('users')
           .doc(uid)
-          .snapshots()
+          // Prévient aussi quand la base confirme la copie gardée ici.
+          .snapshots(includeMetadataChanges: true)
           .listen(
             (snapshot) {
               _profile = snapshot.data() ?? const {};
@@ -86,7 +87,9 @@ class TripsSession extends ChangeNotifier {
               if (snapshot.exists) identifier(uid, _profile);
               // Suspendu ou archivé par l'équipe : la session se ferme tout
               // de suite, même si Firebase Auth n'a pas encore bloqué le
-              // compte.
+              // compte. La copie gardée par le navigateur ne compte pas : elle
+              // peut dater d'avant une réactivation.
+              if (snapshot.metadata.isFromCache) return;
               fermeture = motifBlocage(_profile);
               if (bloque && _user != null) unawaited(signOut());
             },

@@ -1,5 +1,7 @@
 // ignore_for_file: subtype_of_sealed_class
 
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -60,6 +62,64 @@ class _DocumentFerme extends Fake
       );
 }
 
+/// La fiche telle que le navigateur la rend : d'abord sa copie, puis la base.
+class _Fiche extends Fake implements DocumentSnapshot<Map<String, dynamic>> {
+  _Fiche(this._data, {required this.copie});
+
+  final Map<String, dynamic> _data;
+  final bool copie;
+
+  @override
+  bool get exists => true;
+
+  @override
+  Map<String, dynamic> data() => _data;
+
+  @override
+  SnapshotMetadata get metadata => _Origine(copie);
+}
+
+class _Origine extends Fake implements SnapshotMetadata {
+  _Origine(this.isFromCache);
+
+  @override
+  final bool isFromCache;
+}
+
+class _BaseSuivie extends Fake implements FirebaseFirestore {
+  _BaseSuivie(this.fiches);
+
+  final Stream<DocumentSnapshot<Map<String, dynamic>>> fiches;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _CollectionSuivie(fiches);
+}
+
+class _CollectionSuivie extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _CollectionSuivie(this.fiches);
+
+  final Stream<DocumentSnapshot<Map<String, dynamic>>> fiches;
+
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) =>
+      _DocumentSuivi(fiches);
+}
+
+class _DocumentSuivi extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _DocumentSuivi(this.fiches);
+
+  final Stream<DocumentSnapshot<Map<String, dynamic>>> fiches;
+
+  @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) => fiches;
+}
+
 void main() {
   late FakeFirebaseFirestore db;
   late _Auth auth;
@@ -114,6 +174,29 @@ void main() {
       );
     },
   );
+
+  test('une vieille copie « suspendu » ne ferme pas la session', () async {
+    final fiches = StreamController<DocumentSnapshot<Map<String, dynamic>>>();
+    addTearDown(fiches.close);
+    Base.firestore = _BaseSuivie(fiches.stream);
+    final session = TripsSession.instance
+      ..fermeture = null
+      ..simuler(uid: 'awa');
+
+    fiches.add(_Fiche({...profil, 'suspended': true}, copie: true));
+    await pumpEventQueue();
+    expect(session.fermeture, isNull);
+
+    fiches.add(_Fiche({...profil, 'suspended': false}, copie: false));
+    await pumpEventQueue();
+    expect(session.fermeture, isNull);
+    expect(session.bloque, isFalse);
+
+    // La base elle-même dit « suspendu » : la session se ferme.
+    fiches.add(_Fiche({...profil, 'suspended': true}, copie: false));
+    await pumpEventQueue();
+    expect(session.fermeture, startsWith('Ce compte est suspendu'));
+  });
 
   test('un compte réactivé se connecte', () async {
     await db.doc('users/awa').set({

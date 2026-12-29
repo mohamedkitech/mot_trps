@@ -106,7 +106,10 @@ class AuthService {
 
     final DocumentSnapshot<Map<String, dynamic>> profile;
     try {
-      profile = await _firestore.collection('users').doc(user.uid).get();
+      profile = await _firestore
+          .collection('users')
+          .doc(user.uid)
+          .get(const GetOptions(source: Source.server));
     } on FirebaseException {
       // La session a pu fermer un compte suspendu pendant cette lecture.
       if (session.fermeture case final motif?) throw StateError(motif);

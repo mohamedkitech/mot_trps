@@ -182,6 +182,9 @@ void main() {
     );
     await expectLater(book(), throwsStateError);
     await db.doc('users/p').update({'identityVerified': true});
-    expect(await book(), isNotEmpty);
+    final id = await book();
+    // Sans ce lien, les règles Firestore refusent la réservation.
+    final booked = (await db.doc('annonces/t').get()).data()!;
+    expect(booked['derniere_reservation'], id);
   });
 }

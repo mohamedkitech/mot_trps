@@ -5,8 +5,8 @@
 // Admin, ici, en a le droit. La fonction vérifie que l'appelant est un
 // administrateur (champ `role` de son profil `users/{uid}`).
 //
-// vitrineOffre, vitrineVilles, vitrineBareme, vitrineReprise : tiennent à jour
-// ce qu'un visiteur lit sans compte (voir `vitrine.js`).
+// vitrineOffre, vitrineVilles, vitrineBareme, vitrineProfil, vitrineReprise :
+// tiennent à jour les copies sans donnée privée (voir `vitrine.js`).
 
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
@@ -81,6 +81,9 @@ exports.definirSuspension = onCall(async (request) => {
 
 exports.vitrineOffre = onDocumentWritten('annonces/{id}', (event) =>
   vitrine.publierOffre(getFirestore(), event.params.id));
+
+exports.vitrineProfil = onDocumentWritten('users/{uid}', (event) =>
+  vitrine.publierProfil(getFirestore(), event.params.uid));
 
 exports.vitrineVilles = onDocumentWritten('villes/{id}', () =>
   vitrine.publierVilles(getFirestore()));

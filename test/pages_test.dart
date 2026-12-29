@@ -69,6 +69,10 @@ Future<void> _remplir() async {
       'role': role,
       'createdAt': Timestamp.now(),
     });
+    await db.doc('profils/$id').set({
+      'name': name,
+      'createdAt': Timestamp.now(),
+    });
   }
   for (final (trip, driver, passenger, done) in [
     ('t1', 'awa', 'yao', false),

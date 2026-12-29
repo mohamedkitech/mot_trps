@@ -62,6 +62,8 @@ class ReservationService {
         ..update(reference, {
           'voiture.nb_places': trip.placesLibres - places,
           'nombre_reservations': trip.placesPrises + places,
+          // Les règles vérifient que ces places vont à cette réservation.
+          'derniere_reservation': booking.id,
         })
         ..set(booking, {
           'id_annonce': tripId,

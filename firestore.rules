@@ -12,22 +12,35 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == uid;
     }
 
-
-    function isAdmin() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid))
-          .data.get('role', '').lower() in ['admin', 'administrateur'];
-    }
-
     function me() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    // Membre ni suspendu ni archivé. Firebase Auth met jusqu'à une heure à
+    // fermer une session déjà ouverte : la base, elle, refuse tout de suite.
+    function enabled() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && me().get('suspended', false) != true
+        && !(me().get('accountStatus', '')
+          in ['suspended', 'suspendu', 'deleted']);
+    }
+
+    function isAdmin() {
+      return enabled()
+        && me().get('role', '').lower() in ['admin', 'administrateur'];
+    }
+
+    // Un texte absent, ou d'une longueur raisonnable.
+    function shortText(data, field, max) {
+      return data.get(field, '') == null
+        || (data.get(field, '') is string && data.get(field, '').size() <= max);
+    }
+
     // Carte d'identité vérifiée par l'équipe : nécessaire pour réserver.
     function identityChecked() {
-      return me().get('identityVerified', false) == true
-        || me().get('compteVerifie', false) == true;
+      return enabled() && (me().get('identityVerified', false) == true
+        || me().get('compteVerifie', false) == true);
     }
 
     // Identité et permis vérifiés : nécessaires pour publier un trajet.
@@ -62,7 +75,9 @@ service cloud.firestore {
           'compteVerifie', 'identityVerified', 'licenseVerified',
           'verificationDecisionAt', 'verificationDecisionBy',
           'verificationDecisionByName', 'verificationComment',
-          'verificationRejectionReason', 'verificationHistory', 'motifPermis'
+          'verificationRejectionReason', 'verificationHistory', 'motifPermis',
+          'telephoneVerifie', 'authDisabled', 'authDisabledUpdatedAt',
+          'authDisabledUpdatedBy', 'authDisabledReason', 'authHistory'
         ];
       }
 
@@ -87,22 +102,44 @@ service cloud.firestore {
             && request.auth.token.get('email_verified', false) == true);
       }
 
-      allow read: if signedIn();
+      function validTexts() {
+        let data = request.resource.data;
+        return (!changed().hasAny(['name']) || shortText(data, 'name', 100))
+          && (!changed().hasAny(['city']) || shortText(data, 'city', 100))
+          && (!changed().hasAny(['bio']) || shortText(data, 'bio', 1000));
+      }
+
+      // Le téléphone, l'e-mail et la date de naissance sont ici : les autres
+      // membres lisent la copie sans ces données, dans `profils`.
+      allow read: if isUser(uid) || isAdmin();
       // La date de naissance s'écrit dans la même opération : sans elle, ou
       // avant 18 ans, le profil n'est pas créé.
       allow create: if isUser(uid)
         && request.resource.data.keys().hasOnly(
           ['name', 'email', 'numero', 'role', 'createdAt'])
         && request.resource.data.role == 'mixte'
+        && shortText(request.resource.data, 'name', 100)
         && adult(getAfter(/databases/$(database)/documents/naissances/$(uid))
           .data.date_naissance);
       allow update: if isAdmin()
         || (isUser(uid)
+          && enabled()
+          && validTexts()
           && !changed().hasAny(adminOnlyFields())
           && validIdentityRequest()
           && validLicenseRequest()
           && validEmailFlag());
       allow delete: if false;
+    }
+
+    // --- Profils visibles par les autres membres -----------------------------
+
+    // Le nom, la ville, la présentation et les vérifications, sans e-mail ni
+    // téléphone. Copiés par `functions/vitrine.js`. Pas de liste : on ne peut
+    // lire que le profil d'une personne déjà croisée sur un trajet.
+    match /profils/{uid} {
+      allow get: if signedIn();
+      allow list, write: if false;
     }
 
     // --- Dates de naissance (privées) ----------------------------------------
@@ -214,6 +251,34 @@ service cloud.firestore {
           || request.time >= resource.data.ville_depart.depart_at;
       }
 
+      function departurePassed() {
+        return 'depart_at' in resource.data.get('ville_depart', {})
+          && request.time >= resource.data.ville_depart.depart_at;
+      }
+
+      // Une annonce neuve ne porte que les champs du formulaire, avec des
+      // valeurs plausibles.
+      function validAd() {
+        let data = request.resource.data;
+        return data.keys().hasOnly([
+            'ville_depart', 'ville_arrivee', 'voiture', 'references',
+            'date_creation', 'statut_annonce', 'nombre_reservations',
+            'email_conducteur', 'id_conducteur', 'id_voiture'])
+          && data.nombre_reservations == 0
+          && data.voiture.nb_places is int
+          && data.voiture.nb_places >= 1
+          && data.voiture.nb_places <= 60
+          && data.ville_depart.depart_at is timestamp
+          && data.ville_depart.depart_at > request.time
+          && data.email_conducteur
+            in [request.auth.token.get('email', ''), me().get('email', '')]
+          && shortText(data.ville_depart, 'lieu_depart', 120)
+          && shortText(data.ville_arrivee, 'lieu_arrivee', 120)
+          && shortText(data.voiture, 'nom_voiture', 100)
+          && shortText(data.voiture, 'immatriculation', 40)
+          && shortText(data.voiture, 'couleur', 40);
+      }
+
       // Le conducteur commence puis termine son trajet. Il ne peut ni
       // l'annuler, ni le rouvrir, ni lever une suspension. Il ne commence
       // qu'à l'heure du départ.
@@ -247,11 +312,23 @@ service cloud.firestore {
       }
 
       // Un passager réserve : les places libres diminuent d'autant que les
-      // places réservées augmentent, sur un trajet encore actif.
+      // places réservées augmentent, sur un trajet encore actif. Le trajet
+      // nomme la réservation créée dans la même opération : on ne peut pas
+      // vider une voiture sans réserver soi-même.
       function seatBooking() {
         let before = resource.data.voiture.nb_places;
         let after = request.resource.data.voiture.nb_places;
-        return changed().hasOnly(['voiture', 'nombre_reservations'])
+        let bookingId = request.resource.data.derniere_reservation;
+        let booking = /databases/$(database)/documents/reservations/$(bookingId);
+        return identityChecked()
+          && changed().hasOnly(
+            ['voiture', 'nombre_reservations', 'derniere_reservation'])
+          && bookingId is string
+          && !exists(booking)
+          && getAfter(booking).data.id_annonce == tripId
+          && getAfter(booking).data.id_passager == request.auth.uid
+          && getAfter(booking).data.nombre_places == before - after
+          && !departurePassed()
           && request.resource.data.voiture.diff(resource.data.voiture)
             .affectedKeys().hasOnly(['nb_places'])
           && !cancelled(resource.data)
@@ -288,12 +365,14 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.resource.data.id_conducteur == request.auth.uid
         && driverChecked()
+        && validAd()
         && priceCapped(request.resource.data)
+        && !flag(request.resource.data, 'suspendu')
         && !cancelled(request.resource.data)
         && !flag(request.resource.data, 'terminer')
         && !flag(request.resource.data, 'commencer');
       allow update: if isAdmin()
-        || (signedIn()
+        || (enabled()
           && (driverProgress() || driverClose() || seatBooking()));
       // Supprimer reviendrait à annuler : réservé à l'administration.
       allow delete: if isAdmin();
@@ -312,10 +391,25 @@ service cloud.firestore {
         let after = getAfter(tripPath(data)).data;
         return data.id_passager == request.auth.uid
           && identityChecked()
+          && data.keys().hasOnly([
+            'id_annonce', 'nombre_places', 'prix_total', 'statut_reservation',
+            'date_reservation', 'ville_depart', 'ville_arrivee',
+            'id_conducteur', 'id_passager', 'email_passager',
+            'email_conducteur'])
           && data.statut_reservation == 'confirmée'
           && data.nombre_places is int
           && data.nombre_places > 0
           && data.get('id_conducteur', '') == before.get('id_conducteur', '')
+          && data.get('id_conducteur', '') != request.auth.uid
+          // Le prix payé est celui de l'annonce.
+          && data.prix_total == before.voiture.prix * data.nombre_places
+          // L'équipe écrit à ces adresses : elles ne s'inventent pas.
+          && data.email_passager
+            in [request.auth.token.get('email', ''), me().get('email', '')]
+          && data.get('email_conducteur', '')
+            == before.get('email_conducteur', '')
+          // Une opération ne crée qu'une réservation par trajet.
+          && after.derniere_reservation == reservationId
           && after.voiture.nb_places
             == before.voiture.nb_places - data.nombre_places;
       }
@@ -337,7 +431,7 @@ service cloud.firestore {
           || resource.data.get('id_conducteur', '') == request.auth.uid
           || isAdmin());
       allow create: if signedIn() && validBooking();
-      allow update: if isAdmin() || (signedIn() && driverFinish());
+      allow update: if isAdmin() || (enabled() && driverFinish());
       allow delete: if isAdmin();
     }
 
@@ -385,7 +479,7 @@ service cloud.firestore {
       }
 
       allow read: if signedIn();
-      allow create: if signedIn() && (validReview() || validAdminReview());
+      allow create: if enabled() && (validReview() || validAdminReview());
       allow update, delete: if isAdmin();
     }
 
@@ -403,14 +497,27 @@ service cloud.firestore {
           && booking.id_passager == data.id_passager;
       }
 
+      // Le dernier message affiché est signé par celui qui l'écrit.
+      function validPreview() {
+        let data = request.resource.data;
+        return (!changed().hasAny(
+              ['dernier_message', 'dernier_auteur', 'dernier_message_le'])
+            || data.dernier_auteur == request.auth.uid)
+          && shortText(data, 'dernier_message', 1000)
+          && shortText(data, 'trajet', 300);
+      }
+
       // `resource == null` : savoir qu'une conversation n'existe pas encore.
       allow get: if signedIn()
         && (resource == null || request.auth.uid in resource.data.participants);
       allow list: if signedIn()
         && request.auth.uid in resource.data.participants;
-      allow create: if signedIn() && validConversation();
-      allow update: if signedIn()
+      allow create: if enabled() && validConversation()
+        && shortText(request.resource.data, 'dernier_message', 1000)
+        && shortText(request.resource.data, 'trajet', 300);
+      allow update: if enabled()
         && request.auth.uid in resource.data.participants
+        && validPreview()
         && changed().hasOnly(['dernier_message', 'dernier_auteur',
           'dernier_message_le', 'id_reservation', 'trajet',
           'non_lus_conducteur', 'non_lus_passager']);
@@ -430,7 +537,7 @@ service cloud.firestore {
               && status.get('cancelled', false) != true);
         }
 
-        allow create: if signedIn()
+        allow create: if enabled()
           && tripOpen()
           && request.auth.uid in getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
           && request.resource.data.keys().hasOnly(
@@ -459,11 +566,11 @@ service cloud.firestore {
       }
 
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if enabled()
         && request.resource.data.id_utilisateur == request.auth.uid
         && ownerKeepsControl();
       allow update: if isAdmin()
-        || (signedIn() && resource.data.id_utilisateur == request.auth.uid
+        || (enabled() && resource.data.id_utilisateur == request.auth.uid
           && request.resource.data.id_utilisateur == request.auth.uid
           && ownerKeepsControl());
       allow delete: if isAdmin()
@@ -471,8 +578,9 @@ service cloud.firestore {
     }
 
     match /villes/{cityId} {
-      // Un conducteur peut ajouter un lieu à une ville (« Autre lieu »), sans
-      // rien retirer ni changer d'autre.
+      // Un conducteur vérifié peut ajouter un lieu à une ville (« Autre
+      // lieu »), sans rien retirer ni changer d'autre. Les visiteurs voient
+      // ces lieux sur la page d'accueil.
       function addsOnePlace() {
         let before = resource.data.get('lieux_ville', []);
         let after = request.resource.data.get('lieux_ville', []);
@@ -485,7 +593,7 @@ service cloud.firestore {
       }
 
       allow read: if signedIn();
-      allow update: if isAdmin() || (signedIn() && addsOnePlace());
+      allow update: if isAdmin() || (driverChecked() && addsOnePlace());
       allow create, delete: if isAdmin();
     }
 

@@ -36,6 +36,10 @@ Collections ajoutées :
   lit sans compte. Ce sont des copies sans donnée personnelle, écrites
   seulement par les fonctions de `functions/vitrine.js`.
 
+- `profils/{uid}` : ce qu’un membre voit d’un autre (nom, ville, présentation,
+  vérifications). L’e-mail, le téléphone et la date de naissance restent dans
+  `users/{uid}`, lisible par la personne et par l’équipe seulement.
+
 La vitrine demande de publier les fonctions avec les règles :
 
 ```

@@ -56,6 +56,7 @@ void main() {
     ApresConnexion.garder(null);
     await db.doc('users/awa').set({'name': 'Awa Koné', 'role': 'mixte'});
     await db.doc('users/yao').set({'name': 'Yao Secret', 'role': 'mixte'});
+    await db.doc('profils/yao').set({'name': 'Yao Secret'});
     final public = {
       'ville_depart': {
         'nom_ville_dep': 'Abidjan',

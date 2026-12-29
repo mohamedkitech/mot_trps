@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Timestamp } = require('firebase-admin/firestore');
-const { baremePublic, offrePublique } = require('./vitrine');
+const { baremePublic, offrePublique, profilPublic } = require('./vitrine');
 
 const maintenant = new Date('2026-12-29T10:00:00Z');
 const annonce = (change = {}) => ({
@@ -46,5 +46,16 @@ test('le barème public ne dit pas qui l’a modifié', () => {
   assert.deepEqual(
     baremePublic({ meme_lieu: 2000, mis_a_jour_par: 'admin@exemple.ci' }),
     { meme_lieu: 2000 },
+  );
+});
+
+test('le profil public ne porte ni contact ni date de naissance', () => {
+  assert.deepEqual(
+    profilPublic({
+      name: 'Awa', city: 'Man', identityVerified: true, email: 'awa@exemple.ci',
+      numero: '+2250700000000', birthDate: '01/01/1990', role: 'admin',
+      accountStatusHistory: [{ commentaire: 'privé' }],
+    }),
+    { name: 'Awa', city: 'Man', identityVerified: true },
   );
 });

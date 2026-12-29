@@ -160,7 +160,7 @@ class MessageNotifier extends ChangeNotifier {
   Future<String> contactName(String userId) => _names[userId] ??= () async {
     try {
       final snapshot = await Base.firestore
-          .collection('users')
+          .collection('profils')
           .doc(userId)
           .get();
       final name = snapshot.data()?['name']?.toString().trim() ?? '';

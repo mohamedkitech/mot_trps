@@ -395,7 +395,8 @@ class EspaceMembre extends ChangeNotifier {
   // Membres
   // ---------------------------------------------------------------------------
 
-  /// Le profil d'un autre membre. Il se charge au premier appel ; les pages
+  /// Le profil d'un autre membre, sans son e-mail ni son téléphone : c'est la
+  /// copie écrite par `functions/vitrine.js`. Il se charge au premier appel ; les pages
   /// sont prévenues quand il arrive.
   Membre membre(String id) {
     if (id.isEmpty) return const Membre('', {});
@@ -409,7 +410,7 @@ class EspaceMembre extends ChangeNotifier {
   Future<void> _loadMember(String id, String owner) async {
     Map<String, dynamic> data = const {};
     try {
-      final snapshot = await Base.firestore.collection('users').doc(id).get();
+      final snapshot = await Base.firestore.collection('profils').doc(id).get();
       data = snapshot.data() ?? const {};
     } on FirebaseException catch (error) {
       debugPrint('Profil $id indisponible : ${error.code}');

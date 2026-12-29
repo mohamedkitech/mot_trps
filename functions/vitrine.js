@@ -8,12 +8,15 @@
 //
 // - `offres_publiques/{id du trajet}` : les trajets à venir, en ligne ;
 // - `vitrine/villes` : les villes et leurs points de rendez-vous ;
-// - `vitrine/bareme` : les distances et les prix maximum.
+// - `vitrine/bareme` : les distances et les prix maximum ;
+// - `profils/{uid}` : ce que les membres voient d'un autre membre, sans son
+//   e-mail, son téléphone ni sa date de naissance.
 
 const { isDeepStrictEqual } = require('node:util');
 
 const OFFRES = 'offres_publiques';
 const VITRINE = 'vitrine';
+const PROFILS = 'profils';
 
 const CHAMPS_BAREME = [
   'prix_reference',
@@ -81,6 +84,12 @@ function offrePublique(annonce, maintenant = new Date()) {
   };
 }
 
+/** Ce que les autres membres voient d'un profil. */
+const profilPublic = (membre) => garder(membre, [
+  'name', 'prenom', 'nom', 'city', 'bio', 'createdAt',
+  'compteVerifie', 'identityVerified', 'licenseVerified',
+]);
+
 const villePublique = (ville) => garder(ville, ['nom_ville', 'lieux_ville']);
 
 const baremePublic = (bareme) => garder(bareme, CHAMPS_BAREME);
@@ -109,6 +118,34 @@ function publierOffre(db, id) {
       transaction.set(copie, offre);
     }
   });
+}
+
+/** Met à jour la copie d'un profil, relu dans la transaction. */
+function publierProfil(db, uid) {
+  const source = db.collection('users').doc(uid);
+  const copie = db.collection(PROFILS).doc(uid);
+  return db.runTransaction(async (transaction) => {
+    const [membre, avant] = await transaction.getAll(source, copie);
+    if (!membre.exists) {
+      if (avant.exists) transaction.delete(copie);
+      return;
+    }
+    const profil = profilPublic(membre.data());
+    if (!isDeepStrictEqual(avant.data(), profil)) transaction.set(copie, profil);
+  });
+}
+
+/**
+ * Copie les profils créés avant `profils`. Une seule fois : ensuite, chaque
+ * changement d'un profil met sa copie à jour.
+ */
+async function reprendreProfils(db) {
+  const fait = db.collection(VITRINE).doc('profils');
+  if ((await fait.get()).exists) return 0;
+  const membres = await db.collection('users').select().get();
+  for (const membre of membres.docs) await publierProfil(db, membre.id);
+  await fait.set({ repris: true });
+  return membres.size;
 }
 
 async function publierVilles(db) {
@@ -152,14 +189,17 @@ async function reprendreVitrine(db, maintenant = new Date()) {
   for (const id of changees) await publierOffre(db, id);
   await publierVilles(db);
   await publierBareme(db);
+  await reprendreProfils(db);
   return changees.length;
 }
 
 module.exports = {
   baremePublic,
   offrePublique,
+  profilPublic,
   publierBareme,
   publierOffre,
+  publierProfil,
   publierVilles,
   reprendreVitrine,
   villePublique,

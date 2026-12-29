@@ -15,6 +15,7 @@ import 'package:trips/papier/decor.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/verification_requise.dart';
 
 /// Les quatre étapes de la publication. Chacune remplit le [Brouillon].
 
@@ -216,6 +217,11 @@ Future<void> _nouveauLieu(
   String ville, {
   required bool arrival,
 }) async {
+  // Le lieu s'ajoute pour tout le monde, visiteurs compris.
+  if (!await exigerVerification(context, conducteur: true) ||
+      !context.mounted) {
+    return;
+  }
   final name = await montrerFeuille<String>(
     context,
     label: 'le nouveau lieu',

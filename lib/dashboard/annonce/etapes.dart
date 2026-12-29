@@ -57,9 +57,12 @@ class _Paire extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class EtapeTrajet extends StatelessWidget {
-  const EtapeTrajet(this.b, {super.key});
+  const EtapeTrajet(this.b, {super.key, this.onConnexion});
 
   final Brouillon b;
+
+  /// Pour un visiteur : ajouter un lieu demande un compte.
+  final VoidCallback? onConnexion;
 
   @override
   Widget build(BuildContext context) {
@@ -100,9 +103,11 @@ class EtapeTrajet extends StatelessWidget {
         // Un lieu qui manque s'ajoute à la ville choisie.
         if (ville.isNotEmpty) (_autreLieu, 'Autre lieu…'),
       ],
-      onChanged: (value) => value == _autreLieu
-          ? _nouveauLieu(context, b, ville, arrival: arrival)
-          : onChanged(value),
+      onChanged: (value) => value != _autreLieu
+          ? onChanged(value)
+          : onConnexion != null
+          ? onConnexion!()
+          : _nouveauLieu(context, b, ville, arrival: arrival),
       validator: (value) => value != null && value != _autreLieu
           ? (arrival && b.memeLieu
                 ? 'Dans la même ville, choisissez un point d’arrivée '
@@ -309,7 +314,7 @@ class EtapeVoiture extends StatelessWidget {
     final prices = [
       for (final trip in EspaceMembre.instance.offres)
         if (trip.prix > 0 &&
-            trip.conducteurId != EspaceMembre.instance.uid &&
+            !EspaceMembre.instance.estLeMien(trip) &&
             sansAccents(trip.villeDepart) == sansAccents(b.villeDepart) &&
             sansAccents(trip.villeArrivee) == sansAccents(b.villeArrivee))
           trip.prix,
@@ -355,7 +360,10 @@ class EtapeVoiture extends StatelessWidget {
                       },
                     ),
                   _Voiture(
-                    nom: 'Voiture louée',
+                    // Un visiteur n'a pas encore de voiture enregistrée.
+                    nom: EspaceMembre.instance.visiteur
+                        ? 'Ma voiture'
+                        : 'Voiture louée',
                     detail: 'À décrire ici',
                     papier: TripsColors.kraft,
                     choisie: b.voiture == Brouillon.louee,
@@ -380,7 +388,7 @@ class EtapeVoiture extends StatelessWidget {
             ],
           ),
         ),
-        if (cars.isEmpty) ...[
+        if (cars.isEmpty && !EspaceMembre.instance.visiteur) ...[
           const SizedBox(height: 12),
           Wrap(
             spacing: 12,
@@ -940,7 +948,9 @@ class EtapeRelire extends StatelessWidget {
         Donnee(
           label: 'Conducteur',
           icone: Icons.person_outline_rounded,
-          valeur: '${session.name}\n${session.email}',
+          valeur: session.signedIn
+              ? '${session.name}\n${session.email}'
+              : 'Vous, une fois connecté',
         ),
         const SizedBox(height: 8),
         const Text(

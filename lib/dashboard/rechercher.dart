@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trips/controller/apres_connexion.dart';
 import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
@@ -17,6 +19,7 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
+import 'package:trips/widgets/connexion_requise.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/reserver.dart';
@@ -46,13 +49,21 @@ class _RechercherState extends State<Rechercher> {
   /// Le trajet dont la réservation est ouverte.
   String? _booking;
 
+  /// Le trajet choisi avant de se connecter : il se rouvre dès qu'il est lu.
+  String? _toOpen;
+
   @override
   void initState() {
     super.initState();
     EspaceMembre.instance
       ..ouvrirOffres()
       ..ouvrirVilles();
-    if (RechercheEnAttente.prendre() case final asked?) {
+    final resumed = EspaceMembre.instance.visiteur
+        ? null
+        : ApresConnexion.prendre<RechercheInterrompue>();
+    _toOpen = resumed?.trajetId;
+    if ((resumed?.recherche ?? RechercheEnAttente.prendre())
+        case final asked?) {
       _filter = Filtre.de(asked);
     }
     RechercheEnAttente.signal.addListener(_onAsked);
@@ -114,12 +125,34 @@ class _RechercherState extends State<Rechercher> {
     }
   }
 
+  /// Rouvre le trajet qu'un visiteur allait réserver.
+  void _resume(List<Trajet> offers) {
+    final id = _toOpen;
+    if (id == null) return;
+    _toOpen = null;
+    final trip = offers.where((trip) => trip.id == id).firstOrNull;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (trip == null) {
+        annoncer(
+          context,
+          'Le trajet que vous aviez choisi n’est plus en ligne.',
+          erreur: true,
+        );
+        return;
+      }
+      unawaited(montrerDetailTrajet(context, trip, places: _filter.places));
+    });
+  }
+
   @override
   Widget build(BuildContext context) => SuiviEspace(
     builder: (context, espace) {
       final offers = espace.offres;
-      final loading =
-          !espace.charge(Flux.offres) && espace.erreur(Flux.offres) == null;
+      final error = espace.erreur(Flux.offres);
+      final loading = !espace.charge(Flux.offres) && error == null;
+      final closed = espace.visiteur && _refused(error);
+      if (espace.charge(Flux.offres)) _resume(offers);
       final results = _filter.appliquer(offers);
       final departures = <String, int>{};
       final names = <String, String>{
@@ -152,6 +185,7 @@ class _RechercherState extends State<Rechercher> {
       return PagePapier(
         route: rechercherRoute,
         nom: 'Rechercher',
+        publique: true,
         controller: _scroll,
         entete: const EnTetePage(
           titre: 'Où allez-vous ?',
@@ -165,7 +199,7 @@ class _RechercherState extends State<Rechercher> {
             filtre: _filter,
             villes: [for (final key in keys) names[key]!],
             departs: departures,
-            resultats: loading ? null : results.length,
+            resultats: loading || closed ? null : results.length,
             onChanged: _change,
             onVoir: _toResults,
           ),
@@ -194,9 +228,13 @@ class _RechercherState extends State<Rechercher> {
           ),
           KeyedSubtree(
             key: _resultsKey,
-            child: _toolbar(loading ? null : results.length),
+            child: closed
+                ? _closed()
+                : _toolbar(loading ? null : results.length),
           ),
-          if (espace.erreur(Flux.offres) != null)
+          if (closed)
+            const SizedBox.shrink()
+          else if (error != null)
             EtatErreur(
               'Les trajets ne se chargent pas. Vérifiez votre connexion, puis réessayez.',
               reessayer: EspaceMembre.instance.reessayer,
@@ -210,6 +248,31 @@ class _RechercherState extends State<Rechercher> {
         ],
       );
     },
+  );
+
+  static bool _refused(Object? error) =>
+      error is FirebaseException && error.code == 'permission-denied';
+
+  /// La base ne montre pas encore les trajets aux visiteurs.
+  Widget _closed() => EtatVide(
+    titre: 'Connectez-vous pour voir les trajets',
+    texte: 'Votre recherche est gardée : vous la retrouvez une fois connecté.',
+    action: PaperButton(
+      label: 'Continuer',
+      onPressed: () => demanderConnexion(
+        context,
+        titre: 'Connectez-vous pour voir les trajets',
+        texte: 'Le compte est gratuit.',
+        suite: RechercheInterrompue(
+          RechercheEnAttente(
+            depart: _filter.depart,
+            arrivee: _filter.arrivee,
+            date: _filter.date,
+            places: _filter.places,
+          ),
+        ),
+      ),
+    ),
   );
 
   Widget _toolbar(int? count) {

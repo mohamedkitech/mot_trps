@@ -41,6 +41,10 @@ enum Flux {
 /// Tout ce que le compte connecté voit de ses voyages, en direct. Les pages
 /// lisent ici plutôt que d'ouvrir chacune leurs propres écoutes : passer de
 /// l'une à l'autre est immédiat et les chiffres sont les mêmes partout.
+///
+/// Un visiteur sans compte y trouve les trajets en ligne, les villes et les
+/// prix maximum. Il les lit dans la vitrine : des copies sans donnée
+/// personnelle, tenues à jour par `functions/vitrine.js`.
 class EspaceMembre extends ChangeNotifier {
   EspaceMembre._() {
     TripsSession.instance.addListener(_onSession);
@@ -63,15 +67,45 @@ class EspaceMembre extends ChangeNotifier {
   bool _planned = false;
   Timer? _clock;
 
+  /// Les villes et le barème de la vitrine, pour un visiteur.
+  List<Ville>? _publicCities;
+  Bareme? _publicBareme;
+
   String get uid => _uid;
+
+  /// Personne n'est connecté.
+  bool get visiteur => _uid.isEmpty;
+
+  /// Ce trajet est celui de la personne connectée.
+  bool estLeMien(Trajet trip) => !visiteur && trip.conducteurId == _uid;
+
+  /// On sait qui regarde, et la base répond.
+  bool get _ready =>
+      !visiteur || (Base.disponible && TripsSession.instance.restauree);
 
   void _onSession() {
     final uid = TripsSession.instance.uid;
-    if (uid == _uid) return;
-    _uid = uid;
+    if (uid != _uid) {
+      _uid = uid;
+      _close();
+      if (uid.isNotEmpty) _open(uid);
+      _announce();
+    }
+    _openWanted();
+  }
+
+  /// Ouvre les listes demandées avant de savoir qui regarde.
+  void _openWanted() {
+    if (_offersWanted) ouvrirOffres();
+    if (_citiesWanted) ouvrirVilles();
+  }
+
+  /// Oublie tout, pour qu'un test ne lise pas la base du précédent.
+  @visibleForTesting
+  void recommencer() {
+    _offersWanted = false;
+    _citiesWanted = false;
     _close();
-    if (uid.isNotEmpty) _open(uid);
-    _announce();
   }
 
   void _close() {
@@ -87,6 +121,8 @@ class EspaceMembre extends ChangeNotifier {
     _trips.clear();
     _watched.clear();
     _cache.clear();
+    _publicCities = null;
+    _publicBareme = null;
     _offersOpen = false;
     _citiesOpen = false;
   }
@@ -101,17 +137,15 @@ class EspaceMembre extends ChangeNotifier {
     follow(Flux.avisRecus, 'avis', 'cible_id');
     follow(Flux.avisDonnes, 'avis', 'auteur_id');
     follow(Flux.vehicules, 'voitures', 'id_utilisateur');
-    if (_offersWanted) ouvrirOffres();
-    if (_citiesWanted) ouvrirVilles();
     // Un départ passé change l'état d'une annonce sans écriture en base.
     _clock = Timer.periodic(const Duration(seconds: 30), (_) => _announce());
   }
 
   /// Reprend toutes les lectures après une coupure.
   void reessayer() {
-    if (_uid.isEmpty) return;
     _close();
-    _open(_uid);
+    if (!visiteur) _open(_uid);
+    _openWanted();
     _announce();
   }
 
@@ -183,7 +217,10 @@ class EspaceMembre extends ChangeNotifier {
       _docs[flux] ?? const [];
 
   /// La liste est arrivée au moins une fois.
-  bool charge(Flux flux) => _docs.containsKey(flux);
+  bool charge(Flux flux) =>
+      _docs.containsKey(flux) ||
+      (flux == Flux.villes && _publicCities != null) ||
+      (flux == Flux.parametres && _publicBareme != null);
   Object? erreur(Flux flux) => _errors[flux];
 
   static int _byDeparture(DateTime? a, DateTime? b) =>
@@ -234,14 +271,14 @@ class EspaceMembre extends ChangeNotifier {
     // Retenu si la session n'est pas encore là : la page peut s'afficher
     // avant que Firebase ait retrouvé la personne connectée.
     _offersWanted = true;
-    if (_offersOpen || _uid.isEmpty) return;
+    if (_offersOpen || !_ready) return;
     _offersOpen = true;
     // Seuls les départs à venir : sans ce filtre, chaque visite téléchargerait
     // tout l'historique des annonces, qui grossit chaque jour.
     _follow(
       Flux.offres,
       Base.firestore
-          .collection('annonces')
+          .collection(visiteur ? 'offres_publiques' : 'annonces')
           .where('ville_depart.depart_at', isGreaterThan: Timestamp.now()),
     );
   }
@@ -262,27 +299,83 @@ class EspaceMembre extends ChangeNotifier {
   /// Commence à suivre les villes. À appeler par les pages qui les proposent.
   void ouvrirVilles() {
     _citiesWanted = true;
-    if (_citiesOpen || _uid.isEmpty) return;
+    if (_citiesOpen || !_ready) return;
     _citiesOpen = true;
+    if (visiteur) {
+      _followShowcase('villes', (data) {
+        _publicCities = [
+          if (data['villes'] case final List<dynamic> cities)
+            for (final city in cities) Ville('', carteDe(city)),
+        ];
+      });
+      _followShowcase('bareme', (data) => _publicBareme = Bareme.depuis(data));
+      return;
+    }
     _follow(Flux.villes, Base.firestore.collection('villes'));
     _follow(Flux.parametres, Base.firestore.collection('parametres'));
   }
 
-  /// Les prix maximum, ou `null` tant que l'équipe ne les a pas installés.
-  Bareme? get bareme => _memo<List<Bareme>>(Flux.parametres, () {
-    for (final doc in _read(Flux.parametres)) {
-      if (doc.reference.path == cheminBareme && doc.data() != null) {
-        return [Bareme.depuis(doc.data()!)];
-      }
+  /// Suit un document de la vitrine. S'il manque ou ne se lit pas, l'appli se
+  /// sert des villes et des prix qu'elle transporte.
+  void _followShowcase(
+    String document,
+    void Function(Map<String, dynamic> data) read,
+  ) {
+    _listeners.add(
+      Base.firestore
+          .collection('vitrine')
+          .doc(document)
+          .snapshots()
+          .listen(
+            (snapshot) {
+              if (!visiteur) return;
+              final data = snapshot.data();
+              if (data == null) {
+                unawaited(_useBundled());
+                return;
+              }
+              read(data);
+              _announce();
+            },
+            onError: (Object error) {
+              debugPrint('Vitrine $document indisponible : $error');
+              unawaited(_useBundled());
+            },
+          ),
+    );
+  }
+
+  Future<void> _useBundled() async {
+    final start = await DepartBareme.lire();
+    if (!visiteur || !_citiesOpen) return;
+    _publicCities ??= [
+      for (final place in start.lieux)
+        Ville('', {'nom_ville': place.nom, 'lieux_ville': place.lieux}),
+    ];
+    if (_publicBareme == null) {
+      final bareme = start.bareme.copie();
+      _publicBareme = bareme..plafonds = bareme.toutCalculer();
     }
-    return const [];
-  }).firstOrNull;
+    _announce();
+  }
+
+  /// Les prix maximum, ou `null` tant que l'équipe ne les a pas installés.
+  Bareme? get bareme =>
+      _publicBareme ??
+      _memo<List<Bareme>>(Flux.parametres, () {
+        for (final doc in _read(Flux.parametres)) {
+          if (doc.reference.path == cheminBareme && doc.data() != null) {
+            return [Bareme.depuis(doc.data()!)];
+          }
+        }
+        return const [];
+      }).firstOrNull;
 
   List<Ville> get villes => _memo(
     Flux.villes,
     () => [
-      for (final doc in _read(Flux.villes))
-        if (Ville.du(doc) case final city when city.nom.isNotEmpty) city,
+      for (final city in _publicCities ?? _read(Flux.villes).map(Ville.du))
+        if (city.nom.isNotEmpty) city,
     ]..sort((a, b) => a.cle.compareTo(b.cle)),
   );
 

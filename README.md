@@ -30,6 +30,20 @@ Collections ajoutées :
 
 - `conversations/{trajet}_{passager}/messages` : messagerie liée au trajet.
 - `verifications/{uid}/documents` : dossiers de vérification privés.
+- `naissances/{uid}` : date de naissance, privée. Écrite à l’inscription avec le
+  profil ; les règles refusent les moins de 18 ans.
+- `offres_publiques/{trajet}` et `vitrine/{villes,bareme}` : ce qu’un visiteur
+  lit sans compte. Ce sont des copies sans donnée personnelle, écrites
+  seulement par les fonctions de `functions/vitrine.js`.
+
+La vitrine demande de publier les fonctions avec les règles :
+
+```
+firebase deploy --only functions,firestore:rules --project trips-f97b5
+```
+
+Les règles exigent la date de naissance à l’inscription : publiez le site dans
+la foulée, sinon l’ancienne page d’inscription est refusée.
 
 ## Espace administrateur
 

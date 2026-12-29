@@ -46,6 +46,8 @@ const _memberLinks = [
 
 const _visitorLinks = [
   ('Accueil', '/visiteur'),
+  ('Chercher un trajet', '/rechercher'),
+  ('Publier un trajet', '/annonce'),
   ('Se connecter', '/connexion'),
   ('Créer un compte', '/inscription'),
 ];

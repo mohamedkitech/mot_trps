@@ -4,8 +4,8 @@ import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/connexion/scene_acces.dart';
+import 'package:trips/controller/apres_connexion.dart';
 import 'package:trips/controller/formats.dart';
-import 'package:trips/controller/recherche_en_attente.dart';
 import 'package:trips/dashboard/app_drawer.dart';
 import 'package:trips/papier/page.dart';
 import 'package:trips/papier/pieces.dart';
@@ -31,10 +31,13 @@ void ouvrirEspace(BuildContext context, String role) {
       unawaited(
         navigator.pushNamedAndRemoveUntil(dashboardRoute, (route) => false),
       );
-      // La recherche commencée avant de se connecter reprend où elle en était.
-      if (RechercheEnAttente.enAttente != null) {
-        unawaited(navigator.pushNamed(rechercherRoute));
-      }
+      // Ce qui était commencé avant de se connecter reprend où il en était.
+      final route = switch (ApresConnexion.enAttente) {
+        RechercheInterrompue() => rechercherRoute,
+        AnnonceEnAttente() => annonceRoute,
+        null => null,
+      };
+      if (route != null) unawaited(navigator.pushNamed(route));
   }
 }
 

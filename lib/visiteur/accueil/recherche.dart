@@ -1,53 +1,38 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/recherche_en_attente.dart';
-import 'package:trips/controller/session.dart';
+import 'package:trips/controller/villes_connues.dart';
 import 'package:trips/dashboard/app_drawer.dart';
 import 'package:trips/papier/matiere.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
+import 'package:trips/widgets/choix_ville.dart';
 import 'package:trips/widgets/navigation.dart';
 
-/// Les villes proposées avant la connexion. La liste complète, tenue par
-/// l'administration, n'est lisible qu'une fois connecté.
-const villesAccueil = [
-  'Abidjan',
-  'Bouaké',
-  'Daloa',
-  'Grand-Bassam',
-  'Korhogo',
-  'Man',
-  'San-Pédro',
-  'Yamoussoukro',
-];
+/// Toutes les villes desservies : la liste tenue par l'administration dès
+/// qu'elle est lue, celle de l'appli en attendant.
+List<String> villesProposees() {
+  final cities = EspaceMembre.instance.villes;
+  return cities.isEmpty ? villesConnues : [for (final city in cities) city.nom];
+}
 
-/// Lance la recherche : tout de suite si la personne est connectée, sinon
-/// après sa connexion.
+/// Lance la recherche. Les résultats s'affichent avec ou sans compte.
 void lancerRecherche(BuildContext context, RechercheEnAttente recherche) {
   RechercheEnAttente.garder(recherche);
-  allerA(
-    context,
-    TripsSession.instance.signedIn ? rechercherRoute : '/connexion',
-  );
+  allerA(context, rechercherRoute);
 }
 
 /// Le billet de recherche. Sa souche rouge lance la recherche.
 class BilletRecherche extends StatefulWidget {
-  const BilletRecherche({
-    super.key,
-    required this.stacked,
-    this.villes = villesAccueil,
-    this.depart,
-  });
+  const BilletRecherche({super.key, required this.stacked, this.depart});
 
   /// Champs empilés, pour les petits écrans.
   final bool stacked;
 
-  final List<String> villes;
-
-  /// Ville de départ proposée, si elle fait partie de [villes].
+  /// Ville de départ proposée, si elle est desservie.
   final String? depart;
 
   @override
@@ -55,7 +40,7 @@ class BilletRecherche extends StatefulWidget {
 }
 
 class _BilletRechercheState extends State<BilletRecherche> {
-  late String _from = widget.villes.contains(widget.depart)
+  late String _from = villesProposees().contains(widget.depart)
       ? widget.depart!
       : 'Abidjan';
   late String _to = _from == 'Bouaké' ? 'Abidjan' : 'Bouaké';
@@ -90,8 +75,8 @@ class _BilletRechercheState extends State<BilletRecherche> {
   Widget build(BuildContext context) {
     final from = _CityField(
       label: 'Départ',
+      titre: 'D’où partez-vous ?',
       value: _from,
-      villes: widget.villes,
       onChanged: (city) => setState(() {
         if (city == _to) _to = _from;
         _from = city;
@@ -99,8 +84,8 @@ class _BilletRechercheState extends State<BilletRecherche> {
     );
     final to = _CityField(
       label: 'Arrivée',
+      titre: 'Où allez-vous ?',
       value: _to,
-      villes: widget.villes,
       onChanged: (city) => setState(() {
         if (city == _from) _from = _to;
         _to = city;
@@ -351,36 +336,38 @@ class _Field extends StatelessWidget {
 class _CityField extends StatelessWidget {
   const _CityField({
     required this.label,
+    required this.titre,
     required this.value,
-    required this.villes,
     required this.onChanged,
   });
 
   final String label;
+
+  /// La question posée en haut de la liste des villes.
+  final String titre;
   final String value;
-  final List<String> villes;
   final ValueChanged<String> onChanged;
 
+  Future<void> _pick(BuildContext context) async {
+    // La liste à jour n'est lue qu'ici : l'accueil n'en a pas besoin pour
+    // s'afficher.
+    EspaceMembre.instance.ouvrirVilles();
+    final city = await choisirVille(
+      context,
+      titre: titre,
+      villes: villesProposees,
+      choisie: value,
+    );
+    if (city != null && city.isNotEmpty && context.mounted) onChanged(city);
+  }
+
   @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    tooltip: 'Choisir la ville : ${label.toLowerCase()}',
-    initialValue: value,
-    position: PopupMenuPosition.under,
-    onSelected: onChanged,
-    itemBuilder: (_) => [
-      for (final city in villes)
-        PopupMenuItem(
-          value: city,
-          child: Text(
-            city,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: city == value ? FontWeight.w800 : FontWeight.w500,
-            ),
-          ),
-        ),
-    ],
-    child: _Field(label: label, value: value),
+  Widget build(BuildContext context) => Tooltip(
+    message: 'Choisir la ville : ${label.toLowerCase()}',
+    child: SizedBox(
+      width: double.infinity,
+      child: _Field(label: label, value: value, onTap: () => _pick(context)),
+    ),
   );
 }
 

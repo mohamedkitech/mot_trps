@@ -4,11 +4,17 @@
 // client ne peut pas désactiver le compte d'un autre utilisateur : seul le SDK
 // Admin, ici, en a le droit. La fonction vérifie que l'appelant est un
 // administrateur (champ `role` de son profil `users/{uid}`).
+//
+// vitrineOffre, vitrineVilles, vitrineBareme, vitrineReprise : tiennent à jour
+// ce qu'un visiteur lit sans compte (voir `vitrine.js`).
 
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
+const vitrine = require('./vitrine');
 
 initializeApp();
 
@@ -69,4 +75,20 @@ exports.definirSuspension = onCall(async (request) => {
     { merge: true },
   );
   return { uid, suspendu: suspendre };
+});
+
+// --- La vitrine des visiteurs ----------------------------------------------
+
+exports.vitrineOffre = onDocumentWritten('annonces/{id}', (event) =>
+  vitrine.publierOffre(getFirestore(), event.params.id));
+
+exports.vitrineVilles = onDocumentWritten('villes/{id}', () =>
+  vitrine.publierVilles(getFirestore()));
+
+exports.vitrineBareme = onDocumentWritten('parametres/plafonds', () =>
+  vitrine.publierBareme(getFirestore()));
+
+exports.vitrineReprise = onSchedule('every 30 minutes', async () => {
+  const changees = await vitrine.reprendreVitrine(getFirestore());
+  if (changees > 0) console.log(`Vitrine : ${changees} trajets mis à jour.`);
 });

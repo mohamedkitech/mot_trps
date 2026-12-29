@@ -432,7 +432,6 @@ class _Recherche extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = MediaQuery.sizeOf(context).width < 860;
-    final cities = [for (final city in espace.villes) city.nom];
     final home = texteDe(TripsSession.instance.profile['city']);
     return PaperSheet(
       tape: true,
@@ -450,9 +449,8 @@ class _Recherche extends StatelessWidget {
           const SizedBox(height: 16),
           BilletRecherche(
             // La ville du profil arrive après le premier affichage.
-            key: ValueKey((home, cities.length)),
+            key: ValueKey((home, espace.villes.length)),
             stacked: compact,
-            villes: cities.length > 1 ? cities : villesAccueil,
             depart: home.isEmpty ? null : home,
           ),
         ],

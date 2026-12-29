@@ -3,8 +3,10 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trips/controller/apres_connexion.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
+import 'package:trips/controller/recherche_en_attente.dart';
 import 'package:trips/controller/reservation_service.dart';
 import 'package:trips/controller/session.dart';
 import 'package:trips/dashboard/app_drawer.dart';
@@ -15,6 +17,7 @@ import 'package:trips/papier/matiere.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
+import 'package:trips/widgets/connexion_requise.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/verification_requise.dart';
@@ -26,6 +29,24 @@ Future<bool> reserverTrajet(
   Trajet trajet, {
   int places = 1,
 }) async {
+  if (!TripsSession.instance.signedIn) {
+    await demanderConnexion(
+      context,
+      titre: 'Connectez-vous pour réserver',
+      texte:
+          '${trajet.route}, ${trajet.quand}. Une fois connecté, vous '
+          'retrouvez ce trajet et vous choisissez vos places.',
+      suite: RechercheInterrompue(
+        RechercheEnAttente(
+          depart: trajet.villeDepart,
+          arrivee: trajet.villeArrivee,
+          places: places,
+        ),
+        trajetId: trajet.id,
+      ),
+    );
+    return false;
+  }
   // La carte d'identité du passager doit être vérifiée par l'équipe.
   if (!await exigerVerification(context, conducteur: false) ||
       !context.mounted) {

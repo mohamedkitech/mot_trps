@@ -556,7 +556,8 @@ class _Bagage {
   final void Function(PaperPen pen) draw;
 }
 
-/// Un bagage par réponse : une valise, un sac, un colis, une malle.
+/// Un bagage par réponse : une valise, un sac, un colis, une malle, un carton
+/// à chapeau.
 final _bagages = [
   _Bagage(const Offset(-33, -127), (pen) {
     pen
@@ -621,5 +622,21 @@ final _bagages = [
         seed: 6,
       )
       ..circle(const Offset(0, 0), 4.2, TripsColors.kraft, lift: 1);
+  }),
+  _Bagage(const Offset(-14, -170), (pen) {
+    pen
+      ..rect(
+        const Rect.fromLTWH(-13, -8, 26, 17),
+        TripsColors.sageLight,
+        radius: 3,
+        lift: 4,
+        seed: 8,
+      )
+      ..rect(
+        const Rect.fromLTWH(-15, -10, 30, 6),
+        TripsColors.tomato,
+        radius: 2,
+        lift: 1,
+      );
   }),
 ];

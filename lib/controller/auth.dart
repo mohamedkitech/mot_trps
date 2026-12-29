@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:trips/controller/verification_service.dart';
 
 class AuthService {
   AuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
@@ -17,7 +18,11 @@ class AuthService {
     required String email,
     required String password,
     required String numero,
+    required DateTime naissance,
   }) async {
+    if (!VerificationService.estMajeur(naissance, DateTime.now())) {
+      throw StateError(refusMineur);
+    }
     final credential = await _auth.createUserWithEmailAndPassword(
       email: email.trim(),
       password: password,
@@ -27,14 +32,61 @@ class AuthService {
       throw StateError('Firebase n’a pas retourné le compte créé.');
     }
 
-    await _firestore.collection('users').doc(user.uid).set({
-      'name': name.trim(),
-      'email': email.trim(),
-      'numero': numero.trim(),
-      'role': 'mixte',
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+    try {
+      await creerProfil(
+        _firestore,
+        uid: user.uid,
+        name: name,
+        email: email,
+        numero: numero,
+        naissance: naissance,
+      );
+    } on Object {
+      // Sans profil, ce compte ne pourrait ni se connecter ni être recréé avec
+      // la même adresse : on le retire pour que la personne puisse réessayer.
+      try {
+        await user.delete();
+      } on Object catch (error) {
+        debugPrint('Compte incomplet non retiré : $error');
+      }
+      rethrow;
+    }
     return 'mixte';
+  }
+
+  static const refusMineur =
+      'YaPlace est réservé aux personnes de 18 ans et plus. Votre compte n’a '
+      'pas été créé.';
+
+  /// Écrit le profil d'un nouveau membre et sa date de naissance, en une seule
+  /// opération. Le profil est lisible par tous les membres ; la date de
+  /// naissance est rangée à part, lisible par la personne et par l'équipe.
+  /// `firestore.rules` vérifie lui aussi les 18 ans.
+  @visibleForTesting
+  static Future<void> creerProfil(
+    FirebaseFirestore firestore, {
+    required String uid,
+    required String name,
+    required String email,
+    required String numero,
+    required DateTime naissance,
+  }) {
+    final batch = firestore.batch()
+      ..set(firestore.collection('naissances').doc(uid), {
+        // Minuit UTC : le même jour partout, quel que soit le fuseau.
+        'date_naissance': Timestamp.fromDate(
+          DateTime.utc(naissance.year, naissance.month, naissance.day),
+        ),
+        'createdAt': FieldValue.serverTimestamp(),
+      })
+      ..set(firestore.collection('users').doc(uid), {
+        'name': name.trim(),
+        'email': email.trim(),
+        'numero': numero.trim(),
+        'role': 'mixte',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    return batch.commit();
   }
 
   Future<AuthLoginResult> login({

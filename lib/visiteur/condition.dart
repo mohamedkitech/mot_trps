@@ -8,7 +8,7 @@ class Condition extends StatelessWidget {
   Widget build(BuildContext context) => const LegalPage(
     route: '/condition',
     title: 'Conditions d’utilisation',
-    updatedAt: '2 décembre 2026',
+    updatedAt: '29 décembre 2026',
     introduction: 'Ces conditions expliquent les règles d’utilisation de YaPlace. Prenez-en connaissance avant de publier ou de réserver un trajet.',
     sections: [
       LegalSection(
@@ -19,6 +19,7 @@ class Condition extends StatelessWidget {
         title: 'Création de compte',
         body: 'Pour utiliser certains services, vous devez créer un compte et le garder à jour. Vous vous engagez à :',
         bullets: [
+          'Avoir 18 ans ou plus : votre date de naissance est demandée à l’inscription.',
           'Fournir des informations exactes et à jour.',
           'Vérifier votre adresse e-mail et votre numéro de téléphone lorsque cela est demandé.',
           'Protéger vos identifiants et signaler toute utilisation non autorisée de votre compte.',

@@ -11,7 +11,6 @@ import 'package:sentry_flutter/sentry_flutter.dart' show SentryWidget;
 import 'package:trips/administrateur/home_admin.dart'
     deferred as administrators;
 import 'package:trips/controller/base.dart';
-import 'package:trips/controller/recherche_en_attente.dart';
 import 'package:trips/controller/session.dart';
 import 'package:trips/controller/suivi_erreurs.dart';
 import 'package:trips/dashboard/app_drawer.dart';
@@ -203,11 +202,7 @@ class _ADemandeState extends State<_ADemande> {
       return;
     }
     if (!mounted || !TripsSession.instance.signedIn) return;
-    unawaited(
-      Navigator.of(context).pushReplacementNamed(
-        RechercheEnAttente.enAttente == null ? dashboardRoute : rechercherRoute,
-      ),
-    );
+    unawaited(Navigator.of(context).pushReplacementNamed(dashboardRoute));
   }
 
   @override

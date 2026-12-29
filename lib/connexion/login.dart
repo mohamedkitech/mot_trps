@@ -4,8 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/connexion/acces.dart';
 import 'package:trips/connexion/scene_acces.dart';
+import 'package:trips/controller/apres_connexion.dart';
 import 'package:trips/controller/auth.dart';
-import 'package:trips/controller/recherche_en_attente.dart';
 import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/champs.dart';
 import 'package:trips/papier/pieces.dart';
@@ -81,8 +81,9 @@ class _LoginState extends State<Login> {
     super.didChangeDependencies();
     if (_arrivee) return;
     _arrivee = true;
-    if (ModalRoute.of(context)?.settings.arguments
-        case ApresInscription(:final email)) {
+    if (ModalRoute.of(context)?.settings.arguments case ApresInscription(
+      :final email,
+    )) {
       _email.text = email;
       _notice =
           'Votre compte est créé. Connectez-vous avec votre mot de passe '
@@ -262,7 +263,6 @@ class _LoginState extends State<Login> {
 
   @override
   Widget build(BuildContext context) {
-    final pending = RechercheEnAttente.enAttente;
     return PageAcces(
       controller: _scroll,
       barriere: true,
@@ -270,10 +270,15 @@ class _LoginState extends State<Login> {
       ouvert: _open,
       refus: _refusals,
       titre: 'Bon retour.',
-      texte: pending == null || pending.resume.isEmpty
-          ? 'Connectez-vous, et la barrière se lève.'
-          : 'Votre recherche ${pending.resume} vous attend de l’autre côté '
-                'de la barrière.',
+      texte: switch (ApresConnexion.enAttente) {
+        RechercheInterrompue(:final recherche)
+            when recherche.resume.isNotEmpty =>
+          'Votre trajet ${recherche.resume} vous attend de l’autre côté de la '
+              'barrière.',
+        AnnonceEnAttente() =>
+          'Votre annonce vous attend de l’autre côté de la barrière.',
+        _ => 'Connectez-vous, et la barrière se lève.',
+      },
       child: AnimatedSize(
         duration: TripsDurations.medium,
         curve: Curves.easeOutCubic,

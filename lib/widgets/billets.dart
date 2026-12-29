@@ -344,7 +344,7 @@ class BilletOffre extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final compact = constraints.maxWidth < largeurBilletCompact;
-      final mine = trajet.conducteurId == EspaceMembre.instance.uid;
+      final mine = EspaceMembre.instance.estLeMien(trajet);
       final booked = EspaceMembre.instance.billets.any(
         (resa) => resa.trajetId == trajet.id && resa.active,
       );
@@ -388,6 +388,7 @@ class BilletOffre extends StatelessWidget {
         id: trajet.conducteurId,
         role: 'Conducteur',
         secours: trajet.conducteurEmail,
+        detail: EspaceMembre.instance.visiteur ? profilApresConnexion : null,
       );
       final body = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

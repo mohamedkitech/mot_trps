@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:trips/controller/session.dart';
 import 'package:trips/dashboard/app_drawer.dart';
 import 'package:trips/papier/decor.dart';
 import 'package:trips/papier/defilement.dart';
@@ -473,10 +472,7 @@ class _Promesse extends StatelessWidget {
         icon: Icons.add_road_rounded,
         size: 17,
         weight: FontWeight.w800,
-        onTap: () => allerA(
-          context,
-          TripsSession.instance.signedIn ? annonceRoute : '/inscription',
-        ),
+        onTap: () => allerA(context, annonceRoute),
       ),
     ],
   );

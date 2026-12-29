@@ -48,6 +48,30 @@ class Brouillon extends ChangeNotifier {
   /// Mois ouvert par le calendrier : celui de l'aller, pour un retour.
   DateTime? dateProposee;
 
+  /// Une copie indépendante : ce qu'un visiteur a écrit survit à la page
+  /// pendant qu'il se connecte.
+  Brouillon copie() => Brouillon()
+    ..villeDepart = villeDepart
+    ..lieuDepart = lieuDepart
+    ..villeArrivee = villeArrivee
+    ..lieuArrivee = lieuArrivee
+    ..date = date
+    ..heure = heure
+    ..voiture = voiture
+    ..nom.text = nom.text
+    ..plaque.text = plaque.text
+    ..prix.text = prix.text
+    ..couleur = couleur
+    ..capacite = capacite
+    ..places = places
+    ..paiement = paiement
+    ..aucunBagage = aucunBagage
+    ..sacVoyage = sacVoyage
+    ..plusieursBagages = plusieursBagages
+    ..fumeur = fumeur
+    ..retard = retard
+    ..dateProposee = dateProposee;
+
   void changer(VoidCallback change) {
     change();
     notifyListeners();

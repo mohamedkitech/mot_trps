@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:trips/controller/apres_connexion.dart';
 import 'package:trips/controller/base.dart';
 import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/formats.dart';
@@ -22,6 +23,7 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
+import 'package:trips/widgets/connexion_requise.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/trips_motion.dart';
@@ -44,7 +46,7 @@ class _AnnonceState extends State<Annonce> {
   ];
 
   final _scroll = SmoothScrollController();
-  final _draft = Brouillon();
+  late final Brouillon _draft;
   final _forms = [for (var i = 0; i < 4; i++) GlobalKey<FormState>()];
   final _sheets = [for (var i = 0; i < 4; i++) GlobalKey()];
   final _top = GlobalKey();
@@ -66,6 +68,12 @@ class _AnnonceState extends State<Annonce> {
     EspaceMembre.instance
       ..ouvrirVilles()
       ..ouvrirOffres();
+    // L'annonce écrite avant de se connecter reprend à la même étape.
+    final resumed = EspaceMembre.instance.visiteur
+        ? null
+        : ApresConnexion.prendre<AnnonceEnAttente>();
+    _draft = resumed?.brouillon ?? Brouillon();
+    _step = _reached = resumed?.etape ?? 0;
   }
 
   @override
@@ -127,9 +135,24 @@ class _AnnonceState extends State<Annonce> {
     _open(_reached > _step ? _reached : _step + 1);
   }
 
+  /// Un visiteur prépare son annonce librement. Il se connecte au moment de la
+  /// publier, puis la retrouve telle quelle.
+  Future<void> _askSignIn({required String titre}) => demanderConnexion(
+    context,
+    titre: titre,
+    texte:
+        'Votre annonce est gardée : vous la retrouvez telle quelle une fois '
+        'connecté.',
+    suite: AnnonceEnAttente(_draft.copie(), etape: _step),
+  );
+
   Future<void> _publish() async {
     if (_sending) return;
     final session = TripsSession.instance;
+    if (!session.signedIn) {
+      await _askSignIn(titre: 'Connectez-vous pour publier');
+      return;
+    }
     if (session.email.isEmpty) {
       annoncer(
         context,
@@ -202,6 +225,7 @@ class _AnnonceState extends State<Annonce> {
     builder: (context, espace) => PagePapier(
       route: annonceRoute,
       nom: 'Publier',
+      publique: true,
       controller: _scroll,
       entete: const EnTetePage(
         titre: 'Publiez votre trajet',
@@ -211,7 +235,16 @@ class _AnnonceState extends State<Annonce> {
         decor: Decor.annonce,
       ),
       children: [
-        if (_published == null) const BandeauVerification(conducteur: true),
+        if (espace.visiteur)
+          const NoteScotchee(
+            icone: Icons.edit_note_rounded,
+            titre: 'Préparez votre annonce sans compte',
+            texte:
+                'Vous vous connecterez au moment de la publier. Tout ce que '
+                'vous écrivez ici sera gardé.',
+          )
+        else if (_published == null)
+          const BandeauVerification(conducteur: true),
         KeyedSubtree(
           key: _top,
           child: switch (_published) {
@@ -319,7 +352,14 @@ class _AnnonceState extends State<Annonce> {
             ),
             const SizedBox(height: 20),
             switch (i) {
-              0 => EtapeTrajet(_draft),
+              0 => EtapeTrajet(
+                _draft,
+                onConnexion: EspaceMembre.instance.visiteur
+                    ? () => _askSignIn(
+                        titre: 'Connectez-vous pour ajouter un lieu',
+                      )
+                    : null,
+              ),
               1 => EtapeVoiture(_draft),
               2 => EtapeBord(_draft),
               _ => EtapeRelire(_draft),

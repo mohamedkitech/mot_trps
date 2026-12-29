@@ -8,7 +8,7 @@ class Politique extends StatelessWidget {
   Widget build(BuildContext context) => const LegalPage(
     route: '/politique',
     title: 'Confidentialité',
-    updatedAt: '2 décembre 2026',
+    updatedAt: '29 décembre 2026',
     introduction: 'YaPlace respecte votre vie privée. Cette page présente les données personnelles susceptibles d’être utilisées, pourquoi elles le sont et les choix qui s’offrent à vous.',
     sections: [
       LegalSection(
@@ -19,7 +19,7 @@ class Politique extends StatelessWidget {
         title: 'Données collectées',
         body: 'Selon les fonctionnalités que vous utilisez, YaPlace peut traiter les catégories d’informations suivantes :',
         bullets: [
-          'Informations personnelles : nom, prénom, adresse e-mail, numéro de téléphone et photo de profil.',
+          'Informations personnelles : nom, prénom, date de naissance, adresse e-mail, numéro de téléphone et photo de profil. La date de naissance sert à vérifier que vous avez 18 ans ou plus ; seules vous et l’équipe YaPlace pouvez la consulter.',
           'Informations de compte : historique des trajets, réservations, avis et notes.',
           'Données techniques : adresse IP, navigateur, appareil utilisé et journaux de connexion.',
         ],
@@ -41,6 +41,7 @@ class Politique extends StatelessWidget {
         bullets: [
           'Aux conducteurs concernés, pour organiser une réservation.',
           'Aux passagers concernés, pour préparer le trajet réservé.',
+          'Aux visiteurs du site, même sans compte, pour les trajets en ligne : villes, lieux de rendez-vous, date, prix, places, modèle et couleur de la voiture. Le nom, les coordonnées du conducteur et la plaque de sa voiture n’y figurent pas.',
           'Aux autorités compétentes lorsqu’une obligation légale l’exige.',
         ],
       ),

@@ -39,6 +39,17 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    // Dix-huit ans révolus aujourd'hui.
+    function adult(birth) {
+      let years = request.time.year() - birth.year();
+      return birth is timestamp
+        && (years > 18
+          || (years == 18
+            && (request.time.month() > birth.month()
+              || (request.time.month() == birth.month()
+                && request.time.day() >= birth.day()))));
+    }
+
     // --- Profils -----------------------------------------------------------
 
     match /users/{uid} {
@@ -77,10 +88,14 @@ service cloud.firestore {
       }
 
       allow read: if signedIn();
+      // La date de naissance s'écrit dans la même opération : sans elle, ou
+      // avant 18 ans, le profil n'est pas créé.
       allow create: if isUser(uid)
         && request.resource.data.keys().hasOnly(
           ['name', 'email', 'numero', 'role', 'createdAt'])
-        && request.resource.data.role == 'mixte';
+        && request.resource.data.role == 'mixte'
+        && adult(getAfter(/databases/$(database)/documents/naissances/$(uid))
+          .data.date_naissance);
       allow update: if isAdmin()
         || (isUser(uid)
           && !changed().hasAny(adminOnlyFields())
@@ -88,6 +103,33 @@ service cloud.firestore {
           && validLicenseRequest()
           && validEmailFlag());
       allow delete: if false;
+    }
+
+    // --- Dates de naissance (privées) ----------------------------------------
+
+    // Les profils sont lisibles par tous les membres : la date de naissance
+    // est donc rangée à part. Elle ne se modifie plus après l'inscription.
+    match /naissances/{uid} {
+      allow read: if isUser(uid) || isAdmin();
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['date_naissance', 'createdAt'])
+        && adult(request.resource.data.date_naissance);
+      allow update, delete: if false;
+    }
+
+    // --- Vitrine : ce qu'un visiteur lit sans compte --------------------------
+
+    // Des copies sans donnée personnelle, écrites par les fonctions serveur
+    // (`functions/vitrine.js`). Les documents d'origine restent réservés aux
+    // membres : ils portent l'e-mail du conducteur et sa plaque.
+    match /offres_publiques/{tripId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /vitrine/{docId} {
+      allow get: if true;
+      allow list, write: if false;
     }
 
     // --- Dossiers de vérification (privés) -----------------------------------

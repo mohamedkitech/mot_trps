@@ -41,7 +41,7 @@ class _Detail extends StatelessWidget {
       final live = espace.offres.where((trip) => trip.id == trajet.id);
       final gone = live.isEmpty && espace.offres.isNotEmpty;
       final trip = live.isEmpty ? trajet : live.first;
-      final mine = trip.conducteurId == espace.uid;
+      final mine = espace.estLeMien(trip);
       final free = trip.placesLibres;
       final preferences = trip.preferences;
       return CorpsFeuille(
@@ -110,6 +110,7 @@ class _Detail extends StatelessWidget {
             id: trip.conducteurId,
             role: mine ? 'C’est votre trajet' : 'Conducteur',
             secours: trip.conducteurEmail,
+            detail: espace.visiteur ? profilApresConnexion : null,
             taille: 52,
           ),
           const _Pointilles(),

@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:trips/controller/session.dart';
 import 'package:trips/dashboard/app_drawer.dart';
 import 'package:trips/papier/decor.dart';
 import 'package:trips/papier/defilement.dart';
@@ -183,12 +182,7 @@ class _SceneConducteurState extends State<SceneConducteur> {
                   icon: Icons.add_road_rounded,
                   tone: PaperTone.forest,
                   expanded: cadre.compact,
-                  onPressed: () => allerA(
-                    context,
-                    TripsSession.instance.signedIn
-                        ? annonceRoute
-                        : '/inscription',
-                  ),
+                  onPressed: () => allerA(context, annonceRoute),
                 ),
               ],
             ),

@@ -305,8 +305,9 @@ class _Actions extends StatelessWidget {
           Text(
             signedIn
                 ? 'Votre prochain trajet est peut-être déjà publié.'
-                : 'Le compte est gratuit. Un e-mail, un numéro de téléphone, '
-                      'et vous voyez tous les trajets publiés.',
+                : 'Cherchez un trajet ou préparez votre annonce sans compte. '
+                      'Vous vous connectez au moment de réserver ou de '
+                      'publier.',
             style: const TextStyle(
               color: TripsColors.inkSoft,
               fontSize: 18,
@@ -320,16 +321,15 @@ class _Actions extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               PaperButton(
-                label: signedIn ? 'Chercher un trajet' : 'Créer un compte',
+                label: 'Chercher un trajet',
                 large: true,
-                onPressed: () =>
-                    go(signedIn ? rechercherRoute : '/inscription'),
+                onPressed: () => go(rechercherRoute),
               ),
               PaperButton(
-                label: signedIn ? 'Publier un trajet' : 'Se connecter',
+                label: 'Publier un trajet',
                 large: true,
                 tone: PaperTone.sage,
-                onPressed: () => go(signedIn ? annonceRoute : '/connexion'),
+                onPressed: () => go(annonceRoute),
               ),
             ],
           ),

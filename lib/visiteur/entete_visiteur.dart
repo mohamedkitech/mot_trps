@@ -9,6 +9,8 @@ import 'package:trips/widgets/notifications_messages.dart';
 
 const _pages = [
   ('/visiteur', 'Accueil'),
+  (rechercherRoute, 'Chercher'),
+  (annonceRoute, 'Publier'),
   ('/propos', 'À propos'),
   ('/contact', 'Contact'),
 ];
@@ -32,7 +34,13 @@ class EnteteVisiteur extends StatelessWidget implements PreferredSizeWidget {
   final List<(String, VoidCallback)> links;
 
   static bool isCompact(BuildContext context) =>
-      MediaQuery.sizeOf(context).width < 900;
+      MediaQuery.sizeOf(context).width < 960;
+
+  /// Sur une petite fenêtre d'ordinateur, « Chercher » et « Publier » ne
+  /// tiennent pas à côté des autres liens : ils restent dans la page.
+  static bool _montre(BuildContext context, String route) =>
+      (route != rechercherRoute && route != annonceRoute) ||
+      MediaQuery.sizeOf(context).width >= 1280;
 
   static double heightOf(BuildContext context) =>
       (isCompact(context) ? 60.0 : 74.0) + MediaQuery.paddingOf(context).top;
@@ -83,7 +91,7 @@ class EnteteVisiteur extends StatelessWidget implements PreferredSizeWidget {
                         child: CutLink(label: label, onTap: onTap),
                       ),
                     for (final (route, label) in _pages)
-                      if (route != currentRoute)
+                      if (route != currentRoute && _montre(context, route))
                         Padding(
                           padding: const EdgeInsets.only(right: 26),
                           child: CutLink(

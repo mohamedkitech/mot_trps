@@ -245,6 +245,54 @@ class PaperDate extends StatelessWidget {
   );
 }
 
+/// Met en forme une date tapée au clavier : « 05031998 » s'écrit
+/// « 05/03/1998 », et « 5/3/1998 » reçoit ses zéros.
+class FormatDate extends TextInputFormatter {
+  const FormatDate();
+
+  static final _separator = RegExp(r'[/.\-\s]');
+
+  static String _digits(String text) => text.replaceAll(RegExp(r'\D'), '');
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var digits = _digits(newValue.text);
+    if (newValue.text.length > oldValue.text.length) {
+      // Une barre tapée après un seul chiffre : le jour ou le mois est fini.
+      final parts = newValue.text.split(_separator);
+      digits = [
+        for (final (i, part) in parts.indexed)
+          i < 2 && i < parts.length - 1 && _digits(part).length == 1
+              ? '0${_digits(part)}'
+              : _digits(part),
+      ].join();
+    }
+    if (digits.length > 8) digits = digits.substring(0, 8);
+    final text = [
+      digits.substring(0, math.min(2, digits.length)),
+      if (digits.length > 2) digits.substring(2, math.min(4, digits.length)),
+      if (digits.length > 4) digits.substring(4),
+    ].join('/');
+    // Le curseur reste derrière le chiffre qu'il suivait.
+    final cursor = newValue.selection.extentOffset;
+    if (cursor < 0 || cursor >= newValue.text.length) {
+      return TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+    final before = _digits(newValue.text.substring(0, cursor)).length;
+    final offset = before + (before > 4 ? 2 : (before > 2 ? 1 : 0));
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: math.min(offset, text.length)),
+    );
+  }
+}
+
 /// Une heure, choisie sur un cadran.
 class PaperHeure extends StatelessWidget {
   const PaperHeure({

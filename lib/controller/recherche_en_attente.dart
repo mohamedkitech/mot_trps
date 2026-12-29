@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
-/// La recherche faite par un visiteur. Les trajets ne sont visibles qu'une
-/// fois connecté : on la garde le temps qu'il ouvre sa session.
+/// Une recherche lancée depuis une autre page, le temps que la page de
+/// recherche s'ouvre.
 class RechercheEnAttente {
   const RechercheEnAttente({
     this.depart = '',

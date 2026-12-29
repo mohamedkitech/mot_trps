@@ -24,6 +24,10 @@ class SuiviEspace extends StatelessWidget {
   );
 }
 
+/// Sous le conducteur, pour un visiteur : son nom et ses avis sont réservés
+/// aux membres.
+const profilApresConnexion = 'Profil visible une fois connecté';
+
 /// Un membre sur une ligne : portrait, nom, note. Ouvre son profil.
 class LigneMembre extends StatelessWidget {
   const LigneMembre({

@@ -6,7 +6,10 @@ import 'package:trips/connexion/acces.dart';
 import 'package:trips/connexion/login.dart' show ApresInscription;
 import 'package:trips/connexion/scene_acces.dart';
 import 'package:trips/controller/auth.dart';
+import 'package:trips/controller/formats.dart' show dateChiffres;
 import 'package:trips/controller/mesure.dart';
+import 'package:trips/controller/modeles.dart' show dateDeChiffres;
+import 'package:trips/controller/verification_service.dart';
 import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/champs.dart';
 import 'package:trips/papier/pieces.dart';
@@ -15,12 +18,14 @@ import 'package:trips/theme/trips_theme.dart';
 class SignupData {
   const SignupData({
     required this.fullName,
+    required this.birth,
     required this.phone,
     required this.email,
     required this.password,
   });
 
   final String fullName;
+  final DateTime birth;
   final String phone;
   final String email;
   final String password;
@@ -42,6 +47,7 @@ class _SignupPageState extends State<SignupPage> {
   late final _auth = AuthService();
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
+  final _birth = TextEditingController();
   final _phone = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
@@ -55,7 +61,13 @@ class _SignupPageState extends State<SignupPage> {
   int _refusals = 0;
   String? _error;
 
-  List<TextEditingController> get _fields => [_name, _phone, _email, _password];
+  List<TextEditingController> get _fields => [
+    _name,
+    _birth,
+    _phone,
+    _email,
+    _password,
+  ];
 
   @override
   void initState() {
@@ -79,6 +91,45 @@ class _SignupPageState extends State<SignupPage> {
   static String? _validName(String? value) =>
       (value?.trim() ?? '').length < 2 ? 'Entrez votre nom.' : null;
 
+  /// La date écrite, si elle est complète et plausible.
+  static DateTime? _birthOf(String? value) {
+    final text = value?.trim() ?? '';
+    final date = text.length == 10 ? dateDeChiffres(text) : null;
+    final now = DateTime.now();
+    return date == null || date.year < now.year - 120 || date.isAfter(now)
+        ? null
+        : date;
+  }
+
+  static bool _minor(DateTime birth) =>
+      !VerificationService.estMajeur(birth, DateTime.now());
+
+  static String? _validBirth(String? value) {
+    if ((value?.trim() ?? '').length < 10) {
+      return 'Écrivez votre date de naissance : JJ/MM/AAAA.';
+    }
+    final birth = _birthOf(value);
+    if (birth == null) return 'Cette date n’existe pas.';
+    return _minor(birth)
+        ? 'Vous devez avoir 18 ans ou plus pour vous inscrire.'
+        : null;
+  }
+
+  Future<void> _pickBirth() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _birthOf(_birth.text) ?? DateTime(today.year - 25),
+      firstDate: DateTime(today.year - 120),
+      lastDate: today,
+      initialDatePickerMode: DatePickerMode.year,
+      helpText: 'Votre date de naissance',
+      cancelText: 'Annuler',
+      confirmText: 'Choisir',
+    );
+    if (picked != null && mounted) _birth.text = dateChiffres(picked);
+  }
+
   static String? _validPhone(String? value) =>
       (value ?? '').replaceAll(RegExp(r'\D'), '').length < 8
       ? 'Entrez un numéro de téléphone complet.'
@@ -89,6 +140,7 @@ class _SignupPageState extends State<SignupPage> {
 
   int get _bags => [
     _validName(_name.text),
+    _validBirth(_birth.text),
     _validPhone(_phone.text),
     validerEmail(_email.text),
     _validPassword(_password.text),
@@ -110,11 +162,14 @@ class _SignupPageState extends State<SignupPage> {
       _askTerms = !_accepted;
       _error = null;
     });
-    if (!valid || !_accepted) return;
+    final birth = _birthOf(_birth.text);
+    if (birth != null && _minor(birth)) return _refuse(AuthService.refusMineur);
+    if (!valid || !_accepted || birth == null) return;
     setState(() => _busy = true);
     try {
       final data = SignupData(
         fullName: _name.text.trim(),
+        birth: birth,
         phone: _phone.text.trim(),
         email: _email.text.trim(),
         password: _password.text,
@@ -127,6 +182,7 @@ class _SignupPageState extends State<SignupPage> {
           numero: normalizePhoneNumber(data.phone),
           email: data.email,
           password: data.password,
+          naissance: data.birth,
         );
         mesurer('inscription_reussie', {'role': role});
         // Firebase connecte le compte qu'il vient de créer : on le déconnecte
@@ -141,6 +197,8 @@ class _SignupPageState extends State<SignupPage> {
         'Le service ne répond pas (${error.message ?? error.code}). '
         'Réessayez dans un instant.',
       );
+    } on StateError catch (error) {
+      _refuse(error.message);
     } on Object catch (error) {
       _refuse('Le compte n’a pas pu être créé : $error');
     } finally {
@@ -195,7 +253,7 @@ class _SignupPageState extends State<SignupPage> {
       ouvert: _open,
       refus: _refusals,
       titre: 'Montez à bord.',
-      texte: 'Quatre réponses, quatre bagages sur le toit, et vous partez.',
+      texte: 'Cinq réponses, cinq bagages sur le toit, et vous partez.',
       child: Form(
         key: _formKey,
         child: AutofillGroup(
@@ -215,6 +273,27 @@ class _SignupPageState extends State<SignupPage> {
                   labelText: 'Nom et prénom',
                   hintText: 'Awa Koné',
                   prefixIcon: Icon(Icons.badge_outlined, size: 21),
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _birth,
+                enabled: !_busy,
+                keyboardType: TextInputType.datetime,
+                textInputAction: TextInputAction.next,
+                inputFormatters: const [FormatDate()],
+                validator: _validBirth,
+                decoration: InputDecoration(
+                  labelText: 'Date de naissance',
+                  hintText: 'JJ/MM/AAAA',
+                  helperText: 'Vous devez avoir 18 ans ou plus.',
+                  errorMaxLines: 2,
+                  prefixIcon: const Icon(Icons.cake_outlined, size: 21),
+                  suffixIcon: IconButton(
+                    tooltip: 'Choisir sur le calendrier',
+                    onPressed: _busy ? null : _pickBirth,
+                    icon: const Icon(Icons.calendar_today_outlined, size: 20),
+                  ),
                 ),
               ),
               const SizedBox(height: 14),

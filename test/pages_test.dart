@@ -46,6 +46,7 @@ const _membre = [
 Future<void> _remplir() async {
   final db = FakeFirebaseFirestore();
   Base.firestore = db;
+  EspaceMembre.instance.recommencer();
   final depart = DepartBareme.depuis(
     jsonDecode(File(fichierBaremeInitial).readAsStringSync())
         as Map<String, dynamic>,

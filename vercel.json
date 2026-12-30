@@ -27,6 +27,12 @@
       ]
     },
     {
+      "source": "/assets/(.*)Icons(.*)\\.(otf|ttf)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
       "source": "/canvaskit/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=86400" }

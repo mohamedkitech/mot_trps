@@ -349,22 +349,15 @@ class BilletOffre extends StatelessWidget {
         (resa) => resa.trajetId == trajet.id && resa.active,
       );
       final free = trajet.placesLibres;
+      const already = PaperTag(
+        'Déjà réservé',
+        tone: TagTone.solidSage,
+        icon: Icons.check_rounded,
+        hole: false,
+      );
       final tags = [
-        if (booked)
-          const PaperTag(
-            'Déjà réservé',
-            tone: TagTone.solidSage,
-            icon: Icons.check_rounded,
-            hole: false,
-          ),
-        PaperTag(
-          trajet.paiementEnLigne ? 'En ligne' : 'Comptant',
-          tone: trajet.paiementEnLigne ? TagTone.kraft : TagTone.sage,
-          icon: trajet.paiementEnLigne
-              ? Icons.credit_card_rounded
-              : Icons.payments_outlined,
-          hole: false,
-        ),
+        // Sur un petit écran, elle est en haut, à côté de l'heure.
+        if (booked && !compact) already,
         for (final preference in trajet.preferences.take(compact ? 2 : 4))
           PaperTag(preference, tone: TagTone.paper, hole: false),
       ];
@@ -398,7 +391,7 @@ class BilletOffre extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: when),
-                tags.first,
+                if (booked) already,
               ],
             ),
             const SizedBox(height: 16),
@@ -444,13 +437,9 @@ class BilletOffre extends StatelessWidget {
               ),
             ),
           ],
-          if (tags.length > (compact ? 1 : 0)) ...[
+          if (tags.isNotEmpty) ...[
             const SizedBox(height: 14),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: compact ? tags.skip(1).toList() : tags,
-            ),
+            Wrap(spacing: 8, runSpacing: 8, children: tags),
           ],
         ],
       );
@@ -915,7 +904,10 @@ class FeuilleDeRoute extends StatelessWidget {
                             id: resa.passagerId,
                             role: 'Passager',
                             secours: resa.passagerEmail,
-                            detail: pluriel(resa.places, 'place'),
+                            detail: resa.aBord
+                                ? '${pluriel(resa.places, 'place')}, '
+                                      '${resa.labelABord.toLowerCase()}'
+                                : pluriel(resa.places, 'place'),
                           ),
                         ),
                     ],

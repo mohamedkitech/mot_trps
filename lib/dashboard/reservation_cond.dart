@@ -12,8 +12,10 @@ import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/ecrire.dart';
+import 'package:trips/widgets/embarquement.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/voyageurs.dart';
 
 /// Les réservations reçues par le conducteur, trajet par trajet. Celui qui
 /// vient de recevoir une réservation passe en premier.
@@ -219,15 +221,17 @@ class _Ligne extends StatelessWidget {
         ),
       ],
     );
-    final state = PaperTag(
-      resa.etat.label,
-      hole: false,
-      tone: switch (resa.etat) {
-        EtatResa.confirmee => TagTone.sage,
-        EtatResa.terminee => TagTone.paper,
-        _ => TagTone.tomato,
-      },
-    );
+    final Widget state = resa.aBord && resa.active
+        ? EtiquetteABord(resa)
+        : PaperTag(
+            resa.etat.label,
+            hole: false,
+            tone: switch (resa.etat) {
+              EtatResa.confirmee => TagTone.sage,
+              EtatResa.terminee => TagTone.paper,
+              _ => TagTone.tomato,
+            },
+          );
     final write = resa.annulee
         ? null
         : PaperButton(
@@ -267,6 +271,16 @@ class _Ligne extends StatelessWidget {
               ),
             ],
           ),
+        if (!resa.annulee && resa.voyageurs.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          ListeVoyageurs(resa),
+        ],
+        if (resa.active &&
+            resa.embarquementOuvert &&
+            resa.nombreABord < resa.places) ...[
+          const SizedBox(height: 14),
+          Align(alignment: Alignment.centerLeft, child: BoutonEmbarquer(resa)),
+        ],
         if (resa.annulee) ...[
           const SizedBox(height: 12),
           Text(

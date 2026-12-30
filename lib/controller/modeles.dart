@@ -124,12 +124,6 @@ class Trajet with _Itineraire {
   int get placesTotal => placesLibres + placesPrises;
   num get prix => nombreDe(_voiture['prix']) ?? 0;
 
-  /// Vrai si le prix se règle sur le site, faux s'il se règle en espèces.
-  bool get paiementEnLigne =>
-      !texteDe(_voiture['systeme_paie']).toLowerCase().contains('comptant');
-  String get paiement =>
-      paiementEnLigne ? 'Paiement sur le site web' : 'Paiement comptant';
-
   DateTime? get publieLe => dateDe(data['date_creation']);
 
   dynamic get _statut => data['statut_annonce'];
@@ -203,6 +197,56 @@ enum EtatResa {
   final String label;
 }
 
+/// Qui occupe une place : le conducteur s'organise d'après cela.
+enum CategorieVoyageur {
+  adulte('Adulte', 'Adulte', 'adultes'),
+  enceinte('Femme enceinte', 'Femme enceinte', 'femmes enceintes'),
+  mineur('Mineur', 'Mineur, 12 à 17 ans', 'mineurs'),
+  enfant('Enfant', 'Enfant, moins de 12 ans', 'enfants');
+
+  const CategorieVoyageur(this.label, this.precision, this.plusieurs);
+
+  final String label;
+  final String precision;
+  final String plusieurs;
+
+  /// Peut accompagner un enfant ou un mineur.
+  bool get majeur => this == adulte || this == enceinte;
+}
+
+class Voyageur {
+  const Voyageur({this.prenom = '', this.categorie = CategorieVoyageur.adulte});
+
+  factory Voyageur.du(dynamic value) {
+    final data = carteDe(value);
+    return Voyageur(
+      prenom: texteDe(data['prenom']),
+      categorie:
+          CategorieVoyageur.values.asNameMap()[texteDe(data['categorie'])] ??
+          CategorieVoyageur.adulte,
+    );
+  }
+
+  final String prenom;
+  final CategorieVoyageur categorie;
+
+  /// « Awa », ou « Passager 2 » quand le prénom manque.
+  String nom(int rang) => prenom.isEmpty ? 'Passager ${rang + 1}' : prenom;
+
+  Map<String, Object> get valeur => {
+    'prenom': prenom.trim(),
+    'categorie': categorie.name,
+  };
+}
+
+/// « 2 adultes, 1 enfant »
+String resumeVoyageurs(List<Voyageur> group) => [
+  for (final kind in CategorieVoyageur.values)
+    if (group.where((item) => item.categorie == kind).length case final count
+        when count > 0)
+      pluriel(count, kind.label.toLowerCase(), plusieurs: kind.plusieurs),
+].join(', ');
+
 class Resa with _Itineraire {
   const Resa(this.id, this.data);
 
@@ -221,6 +265,28 @@ class Resa with _Itineraire {
   int get places => entierDe(data['nombre_places']).clamp(0, 99);
   num get total => nombreDe(data['prix_total']) ?? 0;
   DateTime? get faiteLe => dateDe(data['date_reservation']);
+
+  /// Une personne par place. Vide sur les anciennes réservations.
+  List<Voyageur> get voyageurs => [
+    if (data['voyageurs'] case final List<dynamic> group)
+      for (final item in group) Voyageur.du(item),
+  ];
+
+  /// Le conducteur a saisi le bon code : le groupe est monté.
+  DateTime? get embarqueLe => dateDe(data['embarque_le']);
+  bool get aBord => embarqueLe != null;
+  int get nombreABord => aBord
+      ? entierDe(data['nombre_a_bord']).clamp(1, places < 1 ? 1 : places)
+      : 0;
+
+  /// L'embarquement ouvre deux heures avant le départ.
+  DateTime? get embarquementDes => departLe?.subtract(const Duration(hours: 2));
+  bool get embarquementOuvert =>
+      active && !(embarquementDes?.isAfter(DateTime.now()) ?? false);
+
+  /// « À bord », ou « 1 sur 2 à bord » si quelqu'un manque.
+  String get labelABord =>
+      nombreABord < places ? '$nombreABord sur $places à bord' : 'À bord';
 
   String get _statut => texteDe(data['statut_reservation']).toLowerCase();
   EtatResa get etat => reservationEstActive(data['statut_reservation'])
@@ -252,6 +318,82 @@ class Resa with _Itineraire {
       _ => 'Annulé',
     };
   }
+}
+
+// -----------------------------------------------------------------------------
+// Trajets souhaités
+// -----------------------------------------------------------------------------
+
+/// Un jour, sans heure ni fuseau : les règles le vérifient à minuit UTC, qui
+/// est aussi l'heure d'Abidjan.
+DateTime jourUtc(DateTime day) => DateTime.utc(day.year, day.month, day.day);
+
+DateTime? _jourLu(dynamic value) {
+  final date = dateDe(value)?.toUtc();
+  return date == null ? null : DateTime(date.year, date.month, date.day);
+}
+
+/// Un trajet et un jour : `Abidjan|Man|2027-1-5`, comme dans les règles.
+String cleSouhait(String depart, String arrivee, DateTime day) =>
+    '$depart|$arrivee|${day.year}-${day.month}-${day.day}';
+
+/// Ce qui est commun au souhait d'un membre et au total de tous.
+mixin _Souhait {
+  Map<String, dynamic> get data;
+
+  String get depart => texteDe(data['depart']);
+  String get arrivee => texteDe(data['arrivee']);
+  String get route => '$depart → $arrivee';
+  DateTime? get jour => _jourLu(data['le']);
+
+  bool get passe {
+    final now = DateTime.now();
+    return jour?.isBefore(DateTime(now.year, now.month, now.day)) ?? true;
+  }
+
+  /// Cette annonce répond au souhait : mêmes villes, même jour.
+  bool correspond(Trajet trip) {
+    final date = trip.departLe;
+    final day = jour;
+    return date != null &&
+        day != null &&
+        date.year == day.year &&
+        date.month == day.month &&
+        date.day == day.day &&
+        sansAccents(trip.villeDepart) == sansAccents(depart) &&
+        sansAccents(trip.villeArrivee) == sansAccents(arrivee);
+  }
+}
+
+/// Le souhait d'un membre. Lui seul et l'équipe le voient.
+class Souhait with _Souhait {
+  const Souhait(this.id, this.data);
+
+  factory Souhait.du(DocumentSnapshot<Map<String, dynamic>> document) =>
+      Souhait(document.id, document.data() ?? const {});
+
+  final String id;
+  @override
+  final Map<String, dynamic> data;
+
+  String get membreId => texteDe(data['id_membre']);
+  String get cle => texteDe(data['cle']);
+  int get numero => entierDe(data['numero']);
+  int get places => entierDe(data['places']).clamp(1, 8);
+}
+
+/// Le total des places demandées pour un trajet et un jour, sans aucun nom.
+class TrajetSouhaite with _Souhait {
+  const TrajetSouhaite(this.id, this.data);
+
+  factory TrajetSouhaite.du(DocumentSnapshot<Map<String, dynamic>> document) =>
+      TrajetSouhaite(document.id, document.data() ?? const {});
+
+  final String id;
+  @override
+  final Map<String, dynamic> data;
+
+  int get nombre => entierDe(data['nombre']);
 }
 
 // -----------------------------------------------------------------------------

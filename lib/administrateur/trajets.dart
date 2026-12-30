@@ -8,6 +8,7 @@ import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
 import 'package:trips/controller/session.dart';
+import 'package:trips/controller/souhait_service.dart';
 import 'package:trips/controller/trajet_service.dart';
 import 'package:trips/dashboard/voyages/commun.dart'
     show GesteVoiture, SceneVoiture;
@@ -16,6 +17,7 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
+import 'package:trips/widgets/voyageurs.dart';
 
 /// Le registre des trajets : retrouver une annonce, lire sa fiche, la corriger,
 /// la suspendre ou l'annuler.
@@ -171,8 +173,62 @@ class _TrajetsAdminState extends State<TrajetsAdmin> {
                   ),
           ),
         ),
+        if (espace.souhaits.isNotEmpty) ...[
+          TitreBloc(
+            'Trajets souhaités',
+            texte:
+                '${pluriel(espace.souhaits.fold(0, (total, wish) => total + wish.places), 'place demandée', plusieurs: 'places demandées')} '
+                'par des passagers qui n’ont pas trouvé de départ.',
+            taille: 26,
+          ),
+          ValueListenableBuilder(
+            valueListenable: adminOccupe,
+            builder: (context, busy, _) => Registre<Souhait>(
+              elements: espace.souhaits,
+              nom: 'trajet souhaité',
+              noms: 'trajets souhaités',
+              sous: 720,
+              colonnes: const [('Passager', 6), ('Trajet', 7), ('Places', 3)],
+              cellules: (wish) => [
+                CelluleCompte(wish.membreId, secours: 'Membre inconnu'),
+                CelluleTexte(
+                  wish.route,
+                  detail: majuscule(jourRelatif(wish.jour)),
+                ),
+                CelluleTexte(pluriel(wish.places, 'place')),
+              ],
+              occupe: (wish) => busy == wish.id,
+              actions: (wish) => [
+                ActionLigne(
+                  Icons.close_rounded,
+                  'Retirer ce souhait',
+                  () => _retirerSouhait(context, wish),
+                  danger: true,
+                ),
+              ],
+              vide: const SizedBox.shrink(),
+            ),
+          ),
+        ],
       ];
     },
+  );
+}
+
+Future<void> _retirerSouhait(BuildContext context, Souhait wish) async {
+  final sure = await confirmer(
+    context,
+    titre: 'Retirer ce trajet souhaité ?',
+    texte: '${wish.route}, ${jourRelatif(wish.jour)}.',
+    action: 'Retirer',
+    danger: true,
+  );
+  if (!sure || !context.mounted) return;
+  await executerSur(
+    context,
+    wish.id,
+    () => SouhaitService().retirer(wish),
+    succes: 'Trajet souhaité retiré.',
   );
 }
 
@@ -979,7 +1035,6 @@ class _Fiche extends StatelessWidget {
           'L’annonce',
           children: [
             Donnee(label: 'Prix par place', valeur: montant(trip.prix)),
-            Donnee(label: 'Paiement', valeur: trip.paiement),
             Donnee(
               label: 'Places',
               valeur:
@@ -1076,6 +1131,10 @@ class _Passager extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
+          if (resa.aBord && !resa.annulee) ...[
+            EtiquetteABord(resa),
+            const SizedBox(width: 8),
+          ],
           PaperTag(resa.etat.label, tone: toneResa(resa.etat), hole: false),
         ],
       ),

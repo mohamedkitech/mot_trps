@@ -4,6 +4,7 @@ import 'package:trips/administrateur/demandes.dart';
 import 'package:trips/administrateur/trajets.dart';
 import 'package:trips/administrateur/utilisateurs.dart';
 import 'package:trips/controller/admin_service.dart';
+import 'package:trips/controller/embarquement_service.dart';
 import 'package:trips/controller/espace_admin.dart';
 import 'package:trips/controller/formats.dart';
 import 'package:trips/controller/modeles.dart';
@@ -13,8 +14,9 @@ import 'package:trips/papier/blocs.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/papier/scenes.dart';
 import 'package:trips/theme/trips_theme.dart';
+import 'package:trips/widgets/voyageurs.dart';
 
-enum _Filtre { toutes, confirmees, terminees, annulees, litiges }
+enum _Filtre { toutes, confirmees, aBord, terminees, annulees, litiges }
 
 /// La couleur d'étiquette d'un état de réservation.
 TagTone toneResa(EtatResa etat) => switch (etat) {
@@ -40,18 +42,23 @@ class _ReservationAdmState extends State<ReservationAdm> {
     if (espace.reservations.isEmpty) return 'Personne n’a encore réservé.';
     final cases = espace.litiges.length;
     final now = DateTime.now();
+    final aboard = espace.reservations
+        .where((resa) => resa.active)
+        .fold(0, (sum, resa) => sum + resa.nombreABord);
     final today = espace.reservations.where((resa) {
       final date = resa.faiteLe;
       return date != null && DateUtils.isSameDay(date, now);
     }).length;
     return '${cases == 0 ? 'Aucun dossier à traiter' : pluriel(cases, 'réservation à examiner', plusieurs: 'réservations à examiner')}'
         ', ${today == 0 ? 'aucune réservation' : pluriel(today, 'réservation')} '
-        'aujourd’hui.';
+        'aujourd’hui'
+        '${aboard == 0 ? '' : ', ${pluriel(aboard, 'passager')} à bord en ce moment'}.';
   }
 
   static bool _matches(_Filtre filter, Resa resa) => switch (filter) {
     _Filtre.toutes => true,
     _Filtre.confirmees => resa.active,
+    _Filtre.aBord => resa.active && resa.aBord,
     _Filtre.terminees => resa.terminee,
     _Filtre.annulees => resa.annulee,
     _Filtre.litiges =>
@@ -94,6 +101,7 @@ class _ReservationAdmState extends State<ReservationAdm> {
             for (final (filter, label) in const [
               (_Filtre.toutes, 'Toutes'),
               (_Filtre.confirmees, 'Confirmées'),
+              (_Filtre.aBord, 'À bord'),
               (_Filtre.terminees, 'Terminées'),
               (_Filtre.annulees, 'Annulées'),
               (_Filtre.litiges, 'À examiner'),
@@ -148,6 +156,7 @@ class _ReservationAdmState extends State<ReservationAdm> {
                     tone: toneResa(resa.etat),
                     hole: false,
                   ),
+                  if (resa.aBord && !resa.annulee) EtiquetteABord(resa),
                   for (final item in espace.demandesSur(resa.id))
                     if (item.ouverte)
                       PaperTag(
@@ -287,6 +296,12 @@ List<ActionLigne> _actions(BuildContext context, Resa resa) => [
       },
       () => nouvelleDemande(context, type, resa: resa),
     ),
+  if (resa.active && resa.places > 1)
+    ActionLigne(
+      Icons.person_remove_outlined,
+      'Annuler une place',
+      () => _annulerPlace(context, resa),
+    ),
   if (resa.active)
     ActionLigne(
       Icons.event_busy_outlined,
@@ -360,8 +375,105 @@ Future<void> _annuler(BuildContext context, Resa resa) async {
     succes: 'Réservation annulée.',
   );
   if (!done) return;
-  // Le passager et le conducteur sont prévenus. Un e-mail qui ne part pas
-  // n'annule pas la décision.
+  await _prevenir(
+    resa,
+    sujet: 'Réservation annulée : ${resa.route}',
+    texte:
+        'Bonjour,\n\nLa réservation n° ${resa.numero} pour le voyage '
+        '${resa.route} (${resa.quand}) a été annulée par l’équipe YaPlace.'
+        '\n\nMotif : $reason',
+  );
+}
+
+/// Retire une seule personne d'un groupe. Les autres gardent leur place et le
+/// même code d'embarquement.
+Future<void> _annulerPlace(BuildContext context, Resa resa) async {
+  final group = resa.voyageurs;
+  // Les anciennes réservations n'ont pas de noms : une place est une place.
+  final rank = group.isEmpty
+      ? 0
+      : await montrerFeuille<int>(
+          context,
+          label: 'le choix de la place',
+          largeur: 480,
+          builder: (sheet) => CorpsFeuille(
+            titre: 'Quelle place annuler ?',
+            texte:
+                '${resa.route}, ${resa.quand}. Touchez la personne qui ne '
+                'voyage plus.',
+            children: [
+              for (final (i, item) in group.indexed)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: PaperButton(
+                    label:
+                        '${item.nom(i)}, ${item.categorie.label.toLowerCase()}',
+                    icon: Icons.person_outline_rounded,
+                    tone: PaperTone.paper,
+                    expanded: true,
+                    onPressed: () => Navigator.of(sheet).pop(i),
+                  ),
+                ),
+            ],
+          ),
+        );
+  if (rank == null || !context.mounted) return;
+  final who = group.isEmpty
+      ? 'une place'
+      : 'la place de ${group[rank].nom(rank)}';
+  final left = [
+    for (final (i, item) in group.indexed)
+      if (i != rank) item,
+  ];
+  final alone = left.isNotEmpty && !left.any((item) => item.categorie.majeur);
+  final reason = await demanderMotif(
+    context,
+    titre: 'Annuler $who ?',
+    texte:
+        'Il restera ${pluriel(resa.places - 1, 'place')} sur cette '
+        'réservation, et la place annulée redevient libre.'
+        '${alone ? ' Attention : il ne resterait aucun adulte dans ce groupe.' : ''} '
+        'Le passager et le conducteur liront ce motif.',
+    action: 'Annuler cette place',
+    label: 'Motif de l’annulation',
+    suggestions: const [
+      'Demande du passager',
+      'Demande du conducteur',
+      'Place réservée par erreur',
+    ],
+  );
+  if (reason == null || !context.mounted) return;
+  final done = await executerSur(
+    context,
+    resa.id,
+    () => TrajetService().annulerPlace(
+      reservationId: resa.id,
+      adminId: TripsSession.instance.uid,
+      rang: rank,
+      placesLues: resa.places,
+      motif: reason,
+    ),
+    succes: 'Place annulée. Les autres places sont gardées.',
+  );
+  if (!done) return;
+  await _prevenir(
+    resa,
+    sujet: 'Une place annulée : ${resa.route}',
+    texte:
+        'Bonjour,\n\nSur la réservation n° ${resa.numero} pour le voyage '
+        '${resa.route} (${resa.quand}), l’équipe YaPlace a annulé $who. '
+        'Il reste ${pluriel(resa.places - 1, 'place')}. Le code '
+        'd’embarquement ne change pas.\n\nMotif : $reason',
+  );
+}
+
+/// Écrit au passager et au conducteur. Un e-mail qui ne part pas n'annule pas
+/// la décision.
+Future<void> _prevenir(
+  Resa resa, {
+  required String sujet,
+  required String texte,
+}) async {
   final to = [
     if (resa.passagerEmail.isNotEmpty) resa.passagerEmail,
     if (resa.conducteurEmail.isNotEmpty) resa.conducteurEmail,
@@ -370,11 +482,8 @@ Future<void> _annuler(BuildContext context, Resa resa) async {
   try {
     await AdminService().envoyerEmail(
       a: to,
-      sujet: 'Réservation annulée : ${resa.route}',
-      texte:
-          'Bonjour,\n\nLa réservation n° ${resa.numero} pour le voyage '
-          '${resa.route} (${resa.quand}) a été annulée par l’équipe YaPlace.'
-          '\n\nMotif : $reason',
+      sujet: sujet,
+      texte: texte,
       contexte: {'type': 'annulation', 'id_reservation': resa.id},
     );
   } on Object catch (error) {
@@ -423,6 +532,7 @@ class _Fiche extends StatelessWidget {
   static String _action(Map<String, dynamic> entry) =>
       switch (texteDe(entry['action'])) {
         'cancel' => 'Réservation annulée',
+        'cancel_seat' => 'Une place annulée',
         'refund' => 'Remboursement demandé',
         'signal' => 'Problème signalé',
         'claim' => 'Réclamation enregistrée',
@@ -434,7 +544,7 @@ class _Fiche extends StatelessWidget {
         final other => texteOu(majuscule(other), 'Décision'),
       };
 
-  List<Evenement> _history(String passenger) {
+  List<Evenement> _history(String passenger, String driver) {
     final data = resa.data;
     final decisions = decisionsDe(data, _action);
     final cancelled = decisions.any(
@@ -444,6 +554,13 @@ class _Fiche extends StatelessWidget {
       ...decisions,
       if (resa.faiteLe case final date?)
         (le: date, titre: 'Réservation faite', par: passenger, texte: ''),
+      if (resa.embarqueLe case final date?)
+        (
+          le: date,
+          titre: 'Passager embarqué, code vérifié',
+          par: driver,
+          texte: '${resa.nombreABord} sur ${resa.places} à bord.',
+        ),
       if (dateDe(data['terminee_le']) case final date?)
         (le: date, titre: 'Trajet terminé', par: '', texte: ''),
       if (dateDe(data['annule_le']) case final date? when !cancelled)
@@ -536,8 +653,7 @@ class _Fiche extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 '${pluriel(resa.places, 'place')}'
-                '${resa.places > 1 && trip != null ? ' à ${montant(trip.prix)}' : ''}'
-                '${trip == null ? '' : ', ${trip.paiement.toLowerCase()}'}',
+                '${resa.places > 1 && trip != null ? ' à ${montant(trip.prix)}' : ''}',
                 style: const TextStyle(
                   color: TripsColors.inkSoft,
                   fontSize: 15.5,
@@ -545,7 +661,18 @@ class _Fiche extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              PaperTag(resa.etat.label, tone: toneResa(resa.etat), hole: false),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  PaperTag(
+                    resa.etat.label,
+                    tone: toneResa(resa.etat),
+                    hole: false,
+                  ),
+                  if (resa.aBord && !resa.annulee) EtiquetteABord(resa),
+                ],
+              ),
             ],
           ),
         ),
@@ -571,6 +698,30 @@ class _Fiche extends StatelessWidget {
                     },
                   ),
                 ),
+              ),
+          ],
+        ),
+        SectionFiche(
+          'Embarquement',
+          children: [
+            Donnee(
+              label: 'État',
+              icone: resa.aBord
+                  ? Icons.check_circle_outline_rounded
+                  : Icons.schedule_rounded,
+              valeur: resa.aBord
+                  ? '${resa.labelABord}, le ${horodate(resa.embarqueLe)}'
+                  : resa.active
+                  ? 'Pas encore à bord'
+                  : 'Aucun embarquement noté',
+            ),
+            if (resa.active && !resa.aBord) _CodeAdmin(resa.id),
+            for (final (i, item) in resa.voyageurs.indexed)
+              Donnee(
+                label: 'Place ${i + 1}',
+                icone: Icons.person_outline_rounded,
+                valeur:
+                    '${item.nom(i)}, ${item.categorie.precision.toLowerCase()}',
               ),
           ],
         ),
@@ -603,8 +754,48 @@ class _Fiche extends StatelessWidget {
             for (final review in reviews) AvisLu(review),
           ],
         ),
-        Historique(_history(passenger)),
+        Historique(
+          _history(
+            passenger,
+            espace.nomDe(resa.conducteurId, secours: 'le conducteur'),
+          ),
+        ),
       ],
     );
   }
+}
+
+/// Le code du passager, quand il a perdu son téléphone. L'équipe ne le lit que
+/// si elle le demande.
+class _CodeAdmin extends StatefulWidget {
+  const _CodeAdmin(this.resaId);
+
+  final String resaId;
+
+  @override
+  State<_CodeAdmin> createState() => _CodeAdminState();
+}
+
+class _CodeAdminState extends State<_CodeAdmin> {
+  String? _text;
+
+  Future<void> _read() async {
+    String text;
+    try {
+      text =
+          await EmbarquementService().lire(widget.resaId) ??
+          'Pas encore créé : le passager doit ouvrir son billet.';
+    } on Object {
+      text = 'Il ne se charge pas. Réessayez.';
+    }
+    if (mounted) setState(() => _text = text);
+  }
+
+  @override
+  Widget build(BuildContext context) => Donnee(
+    label: 'Code d’embarquement',
+    icone: Icons.pin_outlined,
+    valeur: _text ?? '••••',
+    action: _text == null ? CutLink(label: 'Afficher', onTap: _read) : null,
+  );
 }

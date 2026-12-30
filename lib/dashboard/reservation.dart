@@ -13,8 +13,11 @@ import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/avis.dart';
 import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/ecrire.dart';
+import 'package:trips/widgets/embarquement.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/partage_whatsapp.dart';
+import 'package:trips/widgets/voyageurs.dart';
 
 /// Les voyages du passager : ses billets, et les avis échangés avec ses
 /// conducteurs.
@@ -210,6 +213,9 @@ class _ReservationState extends State<Reservation> {
     return BilletPassager(
       resa,
       key: ValueKey(resa.id),
+      souche: resa.active
+          ? CodeEmbarquement(resa, encre: TripsColors.card)
+          : null,
       actions: [
         if (pending.isNotEmpty)
           PaperButton(
@@ -224,6 +230,15 @@ class _ReservationState extends State<Reservation> {
             tone: PaperTone.paper,
             onPressed: () => unawaited(ecrire(context, resa)),
           ),
+        if (resa.active)
+          BoutonWhatsApp(
+            label: 'Prévenir un proche',
+            message: () => messageVoyage(
+              resa,
+              trajet: espace.trajetDe(resa.trajetId),
+              conducteur: espace.membre(resa.conducteurId).nomOu(''),
+            ),
+          ),
         PaperButton(
           label: 'Détails',
           tone: PaperTone.paper,
@@ -234,12 +249,22 @@ class _ReservationState extends State<Reservation> {
     );
   }
 
-  Future<void> _open(Resa resa) => montrerFeuille<void>(
+  Future<void> _open(Resa opened) => montrerFeuille<void>(
     context,
     label: 'le billet',
     largeur: 620,
     builder: (sheet) => SuiviEspace(
-      builder: (sheet, espace) => DetailVoyage(
+      builder: (sheet, espace) => _detail(
+        sheet,
+        espace,
+        espace.billets.where((item) => item.id == opened.id).firstOrNull ??
+            opened,
+      ),
+    ),
+  );
+
+  Widget _detail(BuildContext sheet, EspaceMembre espace, Resa resa) =>
+      DetailVoyage(
         titre: 'Billet ${resa.numero}',
         villes: (resa.villeDepart, resa.villeArrivee),
         lieux: (resa.lieuDepart, resa.lieuArrivee),
@@ -267,6 +292,8 @@ class _ReservationState extends State<Reservation> {
             (Icons.edit_calendar_outlined, 'Réservé le', dateLongue(date)),
         ],
         personnes: [
+          if (resa.active) CodeEmbarquement(resa),
+          if (resa.voyageurs.isNotEmpty) ListeVoyageurs(resa),
           LigneMembre(
             id: resa.conducteurId,
             role: 'Conducteur',
@@ -284,9 +311,7 @@ class _ReservationState extends State<Reservation> {
               },
             ),
         ],
-      ),
-    ),
-  );
+      );
 }
 
 /// La note déjà donnée, à la place du bouton.

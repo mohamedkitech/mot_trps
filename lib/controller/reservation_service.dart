@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:trips/controller/base.dart';
+import 'package:trips/controller/embarquement_service.dart';
 import 'package:trips/controller/modeles.dart';
 
 /// Réservation de places sur un trajet publié.
@@ -11,13 +12,26 @@ class ReservationService {
 
   /// Réserve [places] et renvoie l'identifiant de la réservation. La place et
   /// la réservation sont écrites ensemble : deux passagers ne peuvent pas
-  /// prendre le même siège.
+  /// prendre le même siège. Le code d'embarquement naît avec elles, rangé à
+  /// part : le conducteur ne peut pas le lire.
   Future<String> reserver({
     required String tripId,
     required int places,
     required String passengerId,
     required String passengerEmail,
+    List<Voyageur> voyageurs = const [],
   }) async {
+    final group = voyageurs.isEmpty
+        ? List.filled(places, const Voyageur())
+        : voyageurs;
+    if (group.length != places) {
+      throw StateError('Indiquez une personne par place.');
+    }
+    if (!group.any((item) => item.categorie.majeur)) {
+      throw StateError(
+        'Un enfant ou un mineur voyage avec au moins un adulte.',
+      );
+    }
     if (passengerId.isEmpty || passengerEmail.isEmpty) {
       throw StateError('Connectez-vous avec une adresse e-mail pour réserver.');
     }
@@ -87,6 +101,11 @@ class ReservationService {
           'id_passager': passengerId,
           'email_passager': passengerEmail,
           'email_conducteur': trip.conducteurEmail,
+          'voyageurs': [for (final item in group) item.valeur],
+        })
+        ..set(EmbarquementService.codeDans(booking), {
+          'code': EmbarquementService.nouveauCode(),
+          'cree_le': FieldValue.serverTimestamp(),
         });
     });
     return booking.id;

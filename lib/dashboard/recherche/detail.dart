@@ -9,6 +9,7 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/membre.dart';
+import 'package:trips/widgets/partage_whatsapp.dart';
 import 'package:trips/widgets/reserver.dart';
 
 /// Tout ce qu'on sait d'un trajet, avant de le réserver.
@@ -52,6 +53,12 @@ class _Detail extends StatelessWidget {
             ? null
             : majuscule(dateLongue(trip.departLe)),
         actions: [
+          if (!gone)
+            CutLink(
+              label: 'Partager sur WhatsApp',
+              icon: Icons.share_rounded,
+              onTap: () => partagerSurWhatsApp(context, messageTrajet(trip)),
+            ),
           if (!mine)
             PaperButton(
               label: gone
@@ -167,15 +174,6 @@ class _Detail extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Donnee(
-            label: 'Paiement',
-            valeur: trip.paiementEnLigne
-                ? 'Sur le site'
-                : 'Au conducteur, en espèces, le jour du départ',
-            icone: trip.paiementEnLigne
-                ? Icons.credit_card_rounded
-                : Icons.payments_outlined,
-          ),
           if (preferences.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(

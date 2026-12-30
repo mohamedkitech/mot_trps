@@ -18,7 +18,6 @@ class Brouillon extends ChangeNotifier {
   /// Choisie à la place d'une voiture enregistrée.
   static const louee = '__voiture_louee__';
 
-  static const surLeSite = 'Sur le site web';
   static const comptant = 'Paiement comptant';
 
   String villeDepart = '';
@@ -37,7 +36,6 @@ class Brouillon extends ChangeNotifier {
   String couleur = '';
   int capacite = 7;
   int places = 1;
-  String paiement = surLeSite;
 
   bool aucunBagage = false;
   bool sacVoyage = false;
@@ -64,7 +62,6 @@ class Brouillon extends ChangeNotifier {
     ..couleur = couleur
     ..capacite = capacite
     ..places = places
-    ..paiement = paiement
     ..aucunBagage = aucunBagage
     ..sacVoyage = sacVoyage
     ..plusieursBagages = plusieursBagages
@@ -272,7 +269,9 @@ class Brouillon extends ChangeNotifier {
         'prix': prixSaisi,
         'immatriculation': plaque.text.trim(),
         'couleur': couleur,
-        'systeme_paie': paiement,
+        // Le choix du paiement viendra plus tard : le passager règle le
+        // conducteur directement.
+        'systeme_paie': comptant,
       },
       'references': _references,
       'date_creation': FieldValue.serverTimestamp(),
@@ -345,7 +344,6 @@ class Brouillon extends ChangeNotifier {
     couleur = '';
     capacite = 7;
     places = 1;
-    paiement = surLeSite;
     aucunBagage = sacVoyage = plusieursBagages = fumeur = false;
     retard = '10 min';
   });
@@ -383,7 +381,6 @@ class Brouillon extends ChangeNotifier {
       }
       places = trip.placesTotal.clamp(1, capacite);
       if (trip.prix > 0) prix.text = '${trip.prix}';
-      paiement = trip.paiementEnLigne ? surLeSite : comptant;
       final references = carteDe(trip.data['references']);
       aucunBagage = references['aucun_bagage'] == true;
       sacVoyage = references['sac_voyage'] == true;

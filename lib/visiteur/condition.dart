@@ -47,7 +47,7 @@ class Condition extends StatelessWidget {
       ),
       LegalSection(
         title: 'Paiements et réservations',
-        body: 'Le mode de paiement et le montant dû sont présentés avant la confirmation. Les remboursements éventuels suivent la politique d’annulation communiquée pour le trajet concerné.',
+        body: 'YaPlace est gratuit : aucun paiement n’est encaissé sur le site et aucune commission n’est prise. Le prix de chaque place est affiché avant la confirmation ; le passager le règle directement au conducteur. À l’embarquement, le passager donne au conducteur le code à quatre chiffres de son billet : ce code confirme seulement qu’il est monté.',
       ),
       LegalSection(
         title: 'Annulation de trajet',

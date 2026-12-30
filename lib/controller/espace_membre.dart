@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:trips/controller/avis_service.dart';
 import 'package:trips/controller/base.dart';
+import 'package:trips/controller/embarquement_service.dart';
 import 'package:trips/controller/modeles.dart';
 import 'package:trips/controller/plafonds.dart';
 import 'package:trips/controller/session.dart';
@@ -36,6 +37,12 @@ enum Flux {
 
   /// Les réglages publics : le barème des prix maximum.
   parametres,
+
+  /// Les trajets que je souhaite.
+  souhaits,
+
+  /// Les places demandées par tous, par trajet et par jour.
+  souhaites,
 }
 
 /// Tout ce que le compte connecté voit de ses voyages, en direct. Les pages
@@ -64,6 +71,8 @@ class EspaceMembre extends ChangeNotifier {
   bool _offersWanted = false;
   bool _citiesOpen = false;
   bool _citiesWanted = false;
+  bool _wishesOpen = false;
+  bool _wishesWanted = false;
   bool _planned = false;
   Timer? _clock;
 
@@ -98,6 +107,7 @@ class EspaceMembre extends ChangeNotifier {
   void _openWanted() {
     if (_offersWanted) ouvrirOffres();
     if (_citiesWanted) ouvrirVilles();
+    if (_wishesWanted) ouvrirSouhaites();
   }
 
   /// Oublie tout, pour qu'un test ne lise pas la base du précédent.
@@ -105,6 +115,7 @@ class EspaceMembre extends ChangeNotifier {
   void recommencer() {
     _offersWanted = false;
     _citiesWanted = false;
+    _wishesWanted = false;
     _close();
   }
 
@@ -125,6 +136,8 @@ class EspaceMembre extends ChangeNotifier {
     _publicBareme = null;
     _offersOpen = false;
     _citiesOpen = false;
+    _wishesOpen = false;
+    _codes.clear();
   }
 
   void _open(String uid) {
@@ -137,6 +150,7 @@ class EspaceMembre extends ChangeNotifier {
     follow(Flux.avisRecus, 'avis', 'cible_id');
     follow(Flux.avisDonnes, 'avis', 'auteur_id');
     follow(Flux.vehicules, 'voitures', 'id_utilisateur');
+    follow(Flux.souhaits, 'souhaits', 'id_membre');
     // Un départ passé change l'état d'une annonce sans écriture en base.
     _clock = Timer.periodic(const Duration(seconds: 30), (_) => _announce());
   }
@@ -295,6 +309,69 @@ class EspaceMembre extends ChangeNotifier {
           return order != 0 ? order : a.prix.compareTo(b.prix);
         }),
   );
+
+  /// Commence à suivre les trajets que les passagers demandent.
+  void ouvrirSouhaites() {
+    _wishesWanted = true;
+    if (_wishesOpen || !_ready) return;
+    _wishesOpen = true;
+    _follow(
+      Flux.souhaites,
+      Base.firestore
+          .collection('trajets_souhaites')
+          .where(
+            'le',
+            isGreaterThanOrEqualTo: Timestamp.fromDate(jourUtc(DateTime.now())),
+          )
+          .orderBy('le')
+          .limit(200),
+    );
+  }
+
+  /// Les trajets demandés à partir d'aujourd'hui : les plus attendus d'abord.
+  List<TrajetSouhaite> get souhaites => _memo(
+    Flux.souhaites,
+    () =>
+        [
+          for (final doc in _read(Flux.souhaites))
+            if (TrajetSouhaite.du(doc) case final wish
+                when wish.nombre > 0 && !wish.passe)
+              wish,
+        ]..sort((a, b) {
+          final order = b.nombre.compareTo(a.nombre);
+          return order != 0 ? order : _byDeparture(a.jour, b.jour);
+        }),
+  );
+
+  /// Mes trajets souhaités encore à venir, les plus proches d'abord.
+  List<Souhait> get souhaits => _memo(
+    Flux.souhaits,
+    () => [
+      for (final doc in _read(Flux.souhaits))
+        if (Souhait.du(doc) case final wish when !wish.passe) wish,
+    ]..sort((a, b) => _byDeparture(a.jour, b.jour)),
+  );
+
+  /// Les annonces qui répondent à un de mes souhaits.
+  List<Trajet> offresPour(Souhait wish) => [
+    for (final trip in offres)
+      if (wish.correspond(trip) &&
+          trip.placesLibres >= wish.places &&
+          !estLeMien(trip))
+        trip,
+  ];
+
+  final _codes = <String, Future<String>>{};
+
+  /// Le code d'embarquement d'un de mes billets, lu une fois.
+  Future<String> codeDe(String resaId) =>
+      _codes[resaId] ??= EmbarquementService()
+          .codeDuPassager(resaId)
+          .onError<Object>((error, stack) {
+            // La prochaine ouverture du billet essaiera de nouveau.
+            unawaited(_codes.remove(resaId));
+            Error.throwWithStackTrace(error, stack);
+          });
 
   /// Commence à suivre les villes. À appeler par les pages qui les proposent.
   void ouvrirVilles() {

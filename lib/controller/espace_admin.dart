@@ -20,7 +20,8 @@ enum FluxAdmin {
   dossiers('verifications'),
   voitures('voitures'),
   demandes('demandes'),
-  parametres('parametres');
+  parametres('parametres'),
+  souhaits('souhaits');
 
   const FluxAdmin(this.collection);
 
@@ -149,6 +150,15 @@ class EspaceAdmin extends ChangeNotifier {
     () =>
         [for (final doc in _read(FluxAdmin.avis)) Avis.du(doc)]
           ..sort((a, b) => _latest(a.le, b.le)),
+  );
+
+  /// Les trajets souhaités encore à venir, les plus proches d'abord.
+  List<Souhait> get souhaits => _memo(
+    FluxAdmin.souhaits,
+    () => [
+      for (final doc in _read(FluxAdmin.souhaits))
+        if (Souhait.du(doc) case final wish when !wish.passe) wish,
+    ]..sort((a, b) => _latest(b.jour, a.jour)),
   );
 
   List<Ville> get villes => _memo(

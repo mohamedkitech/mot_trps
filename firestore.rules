@@ -63,6 +63,21 @@ service cloud.firestore {
                 && request.time.day() >= birth.day()))));
     }
 
+    // Un code d'embarquement : quatre chiffres.
+    function boardingCode(value) {
+      return value is string && value.matches('^[0-9]{4}$');
+    }
+
+    // La réservation peut embarquer : confirmée, et à moins de deux heures du
+    // départ (les anciennes n'ont pas de date lisible par les règles).
+    function boardable(booking) {
+      return booking.id_conducteur == request.auth.uid
+        && booking.statut_reservation == 'confirmée'
+        && (!('depart_at' in booking.get('ville_depart', {}))
+          || request.time
+            >= booking.ville_depart.depart_at - duration.value(2, 'h'));
+    }
+
     // --- Profils -----------------------------------------------------------
 
     match /users/{uid} {
@@ -385,6 +400,32 @@ service cloud.firestore {
         return /databases/$(database)/documents/annonces/$(data.id_annonce);
       }
 
+      // Un voyageur : un prénom (il peut rester vide) et sa catégorie.
+      function validTraveller(list, i) {
+        return list.size() <= i
+          || (list[i] is map
+            && list[i].keys().hasOnly(['prenom', 'categorie'])
+            && list[i].prenom is string
+            && list[i].prenom.size() <= 40
+            && list[i].categorie in ['adulte', 'enceinte', 'mineur', 'enfant']);
+      }
+
+      // Un voyageur par place. Les réservations d'une page ouverte avant cette
+      // nouveauté n'ont pas de liste.
+      function validTravellers(data) {
+        let list = data.get('voyageurs', []);
+        return !('voyageurs' in data)
+          || (list is list
+            && list.size() == data.nombre_places
+            && list.size() <= 12
+            && validTraveller(list, 0) && validTraveller(list, 1)
+            && validTraveller(list, 2) && validTraveller(list, 3)
+            && validTraveller(list, 4) && validTraveller(list, 5)
+            && validTraveller(list, 6) && validTraveller(list, 7)
+            && validTraveller(list, 8) && validTraveller(list, 9)
+            && validTraveller(list, 10) && validTraveller(list, 11));
+      }
+
       function validBooking() {
         let data = request.resource.data;
         let before = get(tripPath(data)).data;
@@ -395,7 +436,8 @@ service cloud.firestore {
             'id_annonce', 'nombre_places', 'prix_total', 'statut_reservation',
             'date_reservation', 'ville_depart', 'ville_arrivee',
             'id_conducteur', 'id_passager', 'email_passager',
-            'email_conducteur'])
+            'email_conducteur', 'voyageurs'])
+          && validTravellers(data)
           && data.statut_reservation == 'confirmée'
           && data.nombre_places is int
           && data.nombre_places > 0
@@ -426,12 +468,191 @@ service cloud.firestore {
             == true;
       }
 
+      // Le conducteur fait monter un groupe. Il a d'abord enregistré, dans une
+      // opération à part, un essai qui porte le bon code : un essai raté est
+      // donc toujours compté. Ensuite, il peut corriger le nombre de présents.
+      function driverBoard() {
+        let present = request.resource.data.nombre_a_bord;
+        return boardable(resource.data)
+          && present is int
+          && present >= 1
+          && present <= resource.data.nombre_places
+          && ('embarque_le' in resource.data
+            ? changed().hasOnly(['nombre_a_bord'])
+            : (changed().hasOnly(['embarque_le', 'nombre_a_bord'])
+              && request.resource.data.embarque_le == request.time
+              && get(/databases/$(database)/documents/embarquements/$(reservationId)).data.dernier_code
+                == get(/databases/$(database)/documents/reservations/$(reservationId)/prive/embarquement).data.code));
+      }
+
       allow read: if signedIn()
         && (resource.data.get('id_passager', '') == request.auth.uid
           || resource.data.get('id_conducteur', '') == request.auth.uid
           || isAdmin());
       allow create: if signedIn() && validBooking();
-      allow update: if isAdmin() || (enabled() && driverFinish());
+      allow update: if isAdmin()
+        || (enabled() && (driverFinish() || driverBoard()));
+      allow delete: if isAdmin();
+
+      // Le code d'embarquement. Le conducteur lit la réservation : le code est
+      // donc rangé à part, où seuls le passager et l'équipe le lisent.
+      match /prive/embarquement {
+        function owner() {
+          return getAfter(/databases/$(database)/documents/reservations/$(reservationId))
+            .data.id_passager == request.auth.uid;
+        }
+
+        allow get: if signedIn() && (owner() || isAdmin());
+        allow create: if enabled() && owner()
+          && request.resource.data.keys().hasOnly(['code', 'cree_le'])
+          && boardingCode(request.resource.data.code)
+          && request.resource.data.cree_le == request.time;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // --- Embarquement : les codes essayés par le conducteur -------------------
+
+    // Cinq essais de suite, puis quinze minutes d'attente : quatre chiffres ne
+    // se devinent pas.
+    match /embarquements/{reservationId} {
+      function booking() {
+        return get(/databases/$(database)/documents/reservations/$(reservationId)).data;
+      }
+
+      function validTry() {
+        let data = request.resource.data;
+        return enabled()
+          && boardable(booking())
+          && !('embarque_le' in booking())
+          && data.keys().hasOnly(['essais', 'dernier_code', 'dernier_le'])
+          && boardingCode(data.dernier_code)
+          && data.dernier_le == request.time;
+      }
+
+      allow get: if signedIn()
+        && (booking().id_conducteur == request.auth.uid || isAdmin());
+      allow create: if validTry() && request.resource.data.essais == 1;
+      allow update: if validTry()
+        && ((resource.data.essais < 5
+            && request.resource.data.essais == resource.data.essais + 1)
+          || (request.resource.data.essais == 1
+            && request.time
+              > resource.data.dernier_le + duration.value(15, 'm')));
+      allow delete: if isAdmin();
+    }
+
+    // --- Trajets souhaités ---------------------------------------------------
+
+    // Un souhait est privé : son auteur et l'équipe le lisent. Cinq par membre,
+    // un par numéro.
+    match /souhaits/{wishId} {
+      function counter(key) {
+        return /databases/$(database)/documents/trajets_souhaites/$(key);
+      }
+
+      function placesBefore(key) {
+        return exists(counter(key)) ? get(counter(key)).data.nombre : 0;
+      }
+
+      function validWish() {
+        let data = request.resource.data;
+        let after = getAfter(counter(data.cle)).data;
+        return data.keys().hasOnly(['id_membre', 'numero', 'cle', 'depart',
+            'arrivee', 'le', 'places', 'cree_le'])
+          && data.id_membre == request.auth.uid
+          && data.numero is int
+          && data.numero >= 0
+          && data.numero < 5
+          && wishId == request.auth.uid + '_' + string(data.numero)
+          && data.places is int
+          && data.places >= 1
+          && data.places <= 8
+          && data.cree_le == request.time
+          && after.depart == data.depart
+          && after.arrivee == data.arrivee
+          && after.le == data.le
+          && after.derniere == data.numero
+          && after.nombre == placesBefore(data.cle) + data.places;
+      }
+
+      function validRemoval() {
+        let data = resource.data;
+        return data.id_membre == request.auth.uid
+          && getAfter(counter(data.cle)).data.derniere == data.numero
+          && getAfter(counter(data.cle)).data.nombre
+            == placesBefore(data.cle) - data.places;
+      }
+
+      // `resource == null` : savoir qu'un numéro est libre.
+      allow get: if signedIn()
+        && (resource == null || resource.data.id_membre == request.auth.uid
+          || isAdmin());
+      allow list: if signedIn()
+        && (resource.data.id_membre == request.auth.uid || isAdmin());
+      allow create: if enabled() && validWish();
+      allow delete: if isAdmin() || (enabled() && validRemoval());
+      allow update: if false;
+    }
+
+    // Combien de places sont demandées, par trajet et par jour. Tout le monde
+    // le lit : aucun nom, aucun identifiant. Le nombre ne change qu'avec un
+    // souhait créé ou retiré dans la même opération.
+    match /trajets_souhaites/{key} {
+      function wish() {
+        return /databases/$(database)/documents/souhaits/$(request.auth.uid + '_' + string(request.resource.data.derniere));
+      }
+
+      // Deux villes du site, et un jour à venir : personne n'écrit ici un
+      // texte de son choix.
+      function knownRoute(data) {
+        let caps = get(/databases/$(database)/documents/parametres/plafonds).data.plafonds;
+        return data.depart is string
+          && data.arrivee is string
+          && data.depart != data.arrivee
+          && caps.get(data.depart + '|' + data.arrivee,
+            caps.get(data.arrivee + '|' + data.depart, 0)) > 0;
+      }
+
+      function comingDay(data) {
+        let day = data.le;
+        return day is timestamp
+          && day == timestamp.date(day.year(), day.month(), day.day())
+          && day > request.time - duration.value(1, 'd')
+          && day < request.time + duration.value(366, 'd')
+          && key == data.depart + '|' + data.arrivee + '|'
+            + string(day.year()) + '-' + string(day.month()) + '-'
+            + string(day.day());
+      }
+
+      function added(before) {
+        return !exists(wish())
+          && getAfter(wish()).data.cle == key
+          && request.resource.data.nombre
+            == before + getAfter(wish()).data.places;
+      }
+
+      function removed() {
+        return exists(wish())
+          && !existsAfter(wish())
+          && get(wish()).data.cle == key
+          && request.resource.data.nombre
+            == resource.data.nombre - get(wish()).data.places;
+      }
+
+      allow read: if true;
+      allow create: if enabled()
+        && request.resource.data.keys().hasOnly(
+          ['depart', 'arrivee', 'le', 'nombre', 'derniere'])
+        && knownRoute(request.resource.data)
+        && comingDay(request.resource.data)
+        && added(0);
+      allow update: if isAdmin()
+        || (enabled()
+          && changed().hasOnly(['nombre', 'derniere'])
+          && (removed()
+            || (comingDay(request.resource.data)
+              && added(resource.data.nombre))));
       allow delete: if isAdmin();
     }
 

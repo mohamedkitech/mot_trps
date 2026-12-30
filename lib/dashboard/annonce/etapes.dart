@@ -484,29 +484,29 @@ class EtapeVoiture extends StatelessWidget {
             style: _aide,
           ),
         ],
-        const SizedBox(height: 22),
-        const Text('Comment les passagers vous paient', style: _question),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final (value, label, icon) in const [
-              // (Brouillon.surLeSite, 'Sur le site', Icons.credit_card_rounded),
-              (
-                Brouillon.comptant,
-                'En espèces, au départ',
-                Icons.payments_outlined,
-              ),
-            ])
-              PaperChoice(
-                label: label,
-                icon: icon,
-                selected: b.paiement == value,
-                onTap: () => b.changer(() => b.paiement = value),
-              ),
-          ],
-        ),
+        // const SizedBox(height: 22),
+        // const Text('Comment les passagers vous paient', style: _question),
+        // const SizedBox(height: 12),
+        // Wrap(
+        //   spacing: 10,
+        //   runSpacing: 10,
+        //   children: [
+        //     for (final (value, label, icon) in const [
+        //       (Brouillon.surLeSite, 'Sur le site', Icons.credit_card_rounded),
+        //       (
+        //         Brouillon.comptant,
+        //         'En espèces, au départ',
+        //         Icons.payments_outlined,
+        //       ),
+        //     ])
+        //       PaperChoice(
+        //         label: label,
+        //         icon: icon,
+        //         selected: b.paiement == value,
+        //         onTap: () => b.changer(() => b.paiement = value),
+        //       ),
+        //   ],
+        // ),
       ],
     );
   }
@@ -938,13 +938,6 @@ class EtapeRelire extends StatelessWidget {
               '${pluriel(b.places, 'place')} à ${montant(price)}'
               '${b.places > 1 ? ', soit ${montant(price * b.places)} si tout est réservé' : ''}'
               '${b.plafond == null ? '' : '\nPrix maximum de ce trajet : ${montant(b.plafond!)}'}',
-        ),
-        Donnee(
-          label: 'Paiement',
-          icone: Icons.payments_outlined,
-          valeur: b.paiement == Brouillon.comptant
-              ? 'En espèces, au départ'
-              : 'Sur le site',
         ),
         Donnee(
           label: 'À bord',

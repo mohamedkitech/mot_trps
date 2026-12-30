@@ -26,6 +26,7 @@ import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/connexion_requise.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/souhaits.dart';
 import 'package:trips/widgets/trips_motion.dart';
 import 'package:trips/widgets/verification_requise.dart';
 
@@ -67,17 +68,39 @@ class _AnnonceState extends State<Annonce> {
     super.initState();
     EspaceMembre.instance
       ..ouvrirVilles()
-      ..ouvrirOffres();
+      ..ouvrirOffres()
+      ..ouvrirSouhaites();
+    souhaitAProposer.addListener(_onWish);
     // L'annonce écrite avant de se connecter reprend à la même étape.
     final resumed = EspaceMembre.instance.visiteur
         ? null
         : ApresConnexion.prendre<AnnonceEnAttente>();
     _draft = resumed?.brouillon ?? Brouillon();
     _step = _reached = resumed?.etape ?? 0;
+    if (souhaitAProposer.value != null) scheduleMicrotask(_onWish);
+  }
+
+  /// Un trajet demandé par des passagers, choisi ici ou sur une autre page.
+  void _onWish() {
+    final wish = souhaitAProposer.value;
+    if (wish == null || !mounted || _sending) return;
+    // On ne vide pas la demande pendant qu'elle prévient ses abonnés.
+    scheduleMicrotask(() => souhaitAProposer.value = null);
+    _draft
+      ..choisirDepart(wish.depart)
+      ..choisirArrivee(wish.arrivee)
+      ..changer(() => _draft.date = wish.jour);
+    setState(() {
+      _published = null;
+      _step = 0;
+      _checked = false;
+    });
+    _reveal(_top, always: true);
   }
 
   @override
   void dispose() {
+    souhaitAProposer.removeListener(_onWish);
     _scroll.dispose();
     _draft.dispose();
     super.dispose();
@@ -272,6 +295,8 @@ class _AnnonceState extends State<Annonce> {
             ),
           },
         ),
+        if (espace.souhaites.isNotEmpty)
+          TrajetsDemandes(onProposer: (wish) => souhaitAProposer.value = wish),
         if (_recent(espace) case final trips when trips.isNotEmpty)
           _recents(trips),
       ],

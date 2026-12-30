@@ -19,7 +19,6 @@ class Filtre {
     this.places = 1,
     this.prixMin,
     this.prixMax,
-    this.enLigne,
     this.tri = TriTrajets.heure,
   });
 
@@ -39,9 +38,6 @@ class Filtre {
   final int places;
   final num? prixMin;
   final num? prixMax;
-
-  /// `null` : les deux moyens de paiement.
-  final bool? enLigne;
   final TriTrajets tri;
 
   Filtre avec({
@@ -51,7 +47,6 @@ class Filtre {
     int? places,
     num? Function()? prixMin,
     num? Function()? prixMax,
-    bool? Function()? enLigne,
     TriTrajets? tri,
   }) => Filtre(
     depart: depart ?? this.depart,
@@ -60,17 +55,13 @@ class Filtre {
     places: places ?? this.places,
     prixMin: prixMin == null ? this.prixMin : prixMin(),
     prixMax: prixMax == null ? this.prixMax : prixMax(),
-    enLigne: enLigne == null ? this.enLigne : enLigne(),
     tri: tri ?? this.tri,
   );
 
   Filtre get inverse => avec(depart: arrivee, arrivee: depart);
 
   /// Les filtres rangés dans le volet, sans le billet de recherche.
-  int get enPlus =>
-      (prixMin == null ? 0 : 1) +
-      (prixMax == null ? 0 : 1) +
-      (enLigne == null ? 0 : 1);
+  int get enPlus => (prixMin == null ? 0 : 1) + (prixMax == null ? 0 : 1);
 
   bool get actif =>
       depart.isNotEmpty ||
@@ -104,8 +95,7 @@ class Filtre {
       (toutesDates || date == null || memeJour(trip.departLe, date)) &&
       trip.placesLibres >= places &&
       (prixMin == null || trip.prix >= prixMin!) &&
-      (prixMax == null || trip.prix <= prixMax!) &&
-      (enLigne == null || trip.paiementEnLigne == enLigne);
+      (prixMax == null || trip.prix <= prixMax!);
 
   List<Trajet> appliquer(List<Trajet> offres) {
     final found = [

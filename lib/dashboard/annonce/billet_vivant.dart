@@ -120,17 +120,6 @@ class _BilletVivantState extends State<BilletVivant>
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-              PaperTag(
-                b.paiement == Brouillon.comptant ? 'Comptant' : 'En ligne',
-                tone: b.paiement == Brouillon.comptant
-                    ? TagTone.sage
-                    : TagTone.kraft,
-                icon: b.paiement == Brouillon.comptant
-                    ? Icons.payments_outlined
-                    : Icons.credit_card_rounded,
-                hole: false,
-              ),
             ],
           ),
           const SizedBox(height: 20),

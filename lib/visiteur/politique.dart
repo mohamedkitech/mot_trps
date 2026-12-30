@@ -21,6 +21,8 @@ class Politique extends StatelessWidget {
         bullets: [
           'Informations personnelles : nom, prénom, date de naissance, adresse e-mail, numéro de téléphone et photo de profil. La date de naissance sert à vérifier que vous avez 18 ans ou plus ; seules vous et l’équipe YaPlace pouvez la consulter.',
           'Informations de compte : historique des trajets, réservations, avis et notes.',
+          'Informations de réservation : le prénom de chaque voyageur et sa catégorie (adulte, femme enceinte, mineur ou enfant). Le conducteur du trajet et l’équipe YaPlace les voient.',
+          'Trajets souhaités : villes, jour et nombre de places. Seul un total par trajet est public, sans aucun nom.',
           'Données techniques : adresse IP, navigateur, appareil utilisé et journaux de connexion.',
         ],
       ),

@@ -18,9 +18,11 @@ import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/connexion_requise.dart';
+import 'package:trips/widgets/embarquement.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/verification_requise.dart';
+import 'package:trips/widgets/voyageurs.dart';
 
 /// Réserver une place : on choisit combien, on confirme, et le billet se
 /// détache. Renvoie `true` si la réservation est faite.
@@ -87,6 +89,22 @@ Future<bool> reserverTrajet(
             height: 1.45,
           ),
         ),
+        const SizedBox(height: 20),
+        PaperSheet(
+          seed: 6,
+          padding: const EdgeInsets.fromLTRB(22, 14, 22, 16),
+          child: CodeEmbarquement(
+            Resa(ticket.$1, {'nombre_places': ticket.$2}),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          ticket.$2 > 1
+              ? 'Un seul code pour vous ${ticket.$2}. Il reste sur votre billet.'
+              : 'Il reste sur votre billet.',
+          textAlign: TextAlign.center,
+          style: styleAide,
+        ),
         const SizedBox(height: 24),
         Wrap(
           alignment: WrapAlignment.center,
@@ -128,10 +146,42 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
     1,
     math.max(1, widget.trajet.placesLibres),
   );
+  final _form = GlobalKey<FormState>();
+  late final _names = [
+    for (var i = 0; i < _places; i++)
+      TextEditingController(
+        text: i == 0 ? TripsSession.instance.firstName : '',
+      ),
+  ];
+  late final _kinds = List.filled(
+    _places,
+    CategorieVoyageur.adulte,
+    growable: true,
+  );
   bool _sending = false;
   String? _error;
 
+  @override
+  void dispose() {
+    for (final name in _names) {
+      name.dispose();
+    }
+    super.dispose();
+  }
+
+  /// Une personne par place. Baisser puis remonter le nombre retrouve ce qui
+  /// était écrit.
+  void _setPlaces(int value) => setState(() {
+    _places = value;
+    _error = null;
+    while (_names.length < value) {
+      _names.add(TextEditingController());
+      _kinds.add(CategorieVoyageur.adulte);
+    }
+  });
+
   Future<void> _confirm() async {
+    if (!(_form.currentState?.validate() ?? false)) return;
     setState(() {
       _sending = true;
       _error = null;
@@ -143,6 +193,10 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
         places: _places,
         passengerId: session.uid,
         passengerEmail: session.email,
+        voyageurs: [
+          for (var i = 0; i < _places; i++)
+            Voyageur(prenom: _names[i].text.trim(), categorie: _kinds[i]),
+        ],
       );
       if (mounted) Navigator.of(context).pop((id, _places));
     } on StateError catch (error) {
@@ -170,7 +224,6 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
   @override
   Widget build(BuildContext context) {
     final trip = widget.trajet;
-    final online = trip.paiementEnLigne;
     return CorpsFeuille(
       titre: 'Votre place',
       texte: '${majuscule(trip.quand)}, avec ${trip.voiture}.',
@@ -182,7 +235,7 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
         PaperButton(
           label: 'Confirmer la réservation',
           loading: _sending,
-          onPressed: online ? null : _confirm,
+          onPressed: _confirm,
         ),
       ],
       children: [
@@ -232,22 +285,42 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
                 value: _places,
                 max: math.max(1, trip.placesLibres),
                 onChanged: (value) {
-                  if (!_sending) setState(() => _places = value);
+                  if (!_sending) _setPlaces(value);
                 },
               ),
             ],
           ),
         ),
         const SizedBox(height: 22),
+        Text('Qui voyage ?', style: TripsType.display(20, height: 1.15)),
+        const SizedBox(height: 6),
+        const Text(
+          'Le conducteur voit les prénoms et prépare les places. Vous recevrez '
+          'un seul code d’embarquement pour tout le groupe.',
+          style: styleAide,
+        ),
+        const SizedBox(height: 14),
+        Form(
+          key: _form,
+          child: SaisieVoyageurs(
+            prenoms: _names.sublist(0, _places),
+            categories: _kinds.sublist(0, _places),
+            actif: !_sending,
+            onCategorie: (i, value) => setState(() {
+              _kinds[i] = value;
+              _error = null;
+            }),
+          ),
+        ),
+        const SizedBox(height: 22),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Expanded(
+            const Expanded(
               child: Text(
-                online
-                    ? 'À régler sur le site'
-                    : 'À régler au conducteur, en espèces, le jour du départ',
-                style: const TextStyle(
+                'À régler directement au conducteur. YaPlace ne prend aucune '
+                'commission.',
+                style: TextStyle(
                   color: TripsColors.inkSoft,
                   fontSize: 15.5,
                   height: 1.35,
@@ -268,17 +341,6 @@ class _FeuilleReservationState extends State<_FeuilleReservation> {
             ),
           ],
         ),
-        if (online) ...[
-          const SizedBox(height: 18),
-          const NoteScotchee(
-            ton: NoteTon.attente,
-            icone: Icons.credit_card_off_rounded,
-            ruban: false,
-            texte:
-                'Le paiement sur le site n’est pas encore ouvert : ce trajet '
-                'ne peut pas être réservé pour l’instant. Rien n’est débité.',
-          ),
-        ],
         if (_error case final error?) ...[
           const SizedBox(height: 18),
           NoteScotchee(

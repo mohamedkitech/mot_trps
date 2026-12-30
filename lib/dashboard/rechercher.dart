@@ -23,6 +23,7 @@ import 'package:trips/widgets/connexion_requise.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/reserver.dart';
+import 'package:trips/widgets/souhaits.dart';
 import 'package:trips/widgets/trips_motion.dart';
 
 /// Chercher un trajet : un billet à remplir, une éphéméride, et les offres qui
@@ -57,7 +58,8 @@ class _RechercherState extends State<Rechercher> {
     super.initState();
     EspaceMembre.instance
       ..ouvrirOffres()
-      ..ouvrirVilles();
+      ..ouvrirVilles()
+      ..ouvrirSouhaites();
     final resumed = EspaceMembre.instance.visiteur
         ? null
         : ApresConnexion.prendre<RechercheInterrompue>();
@@ -65,6 +67,14 @@ class _RechercherState extends State<Rechercher> {
     if ((resumed?.recherche ?? RechercheEnAttente.prendre())
         case final asked?) {
       _filter = Filtre.de(asked);
+    }
+    // Un lien reçu sur WhatsApp ouvre la recherche déjà remplie.
+    final link = RechercheEnAttente.duLien(
+      WidgetsBinding.instance.platformDispatcher.defaultRouteName,
+    );
+    if (link != null && !_filter.actif) {
+      _filter = Filtre.de(link.recherche);
+      _toOpen ??= link.trajetId;
     }
     RechercheEnAttente.signal.addListener(_onAsked);
   }
@@ -245,9 +255,28 @@ class _RechercherState extends State<Rechercher> {
             _nothing(offers)
           else
             _tickets(results),
+          if (!closed && results.isNotEmpty)
+            CutLink(
+              label:
+                  'Aucun horaire ne vous va ? Enregistrez un trajet souhaité',
+              icon: Icons.bookmark_add_outlined,
+              onTap: _wish,
+            ),
+          if (espace.souhaits.isNotEmpty) const MesSouhaits(),
+          if (espace.souhaites.isNotEmpty)
+            const TrajetsDemandes(passager: true),
         ],
       );
     },
+  );
+
+  /// Garde cette recherche : les conducteurs verront la demande.
+  Future<void> _wish() => souhaiterTrajet(
+    context,
+    depart: _filter.depart,
+    arrivee: _filter.arrivee,
+    date: _filter.date,
+    places: _filter.places,
   );
 
   static bool _refused(Object? error) =>
@@ -391,22 +420,6 @@ class _RechercherState extends State<Rechercher> {
         ),
       ],
     );
-    final payment = Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        for (final (label, value) in const [
-          ('Tous', null),
-          ('En espèces', false),
-          ('Sur le site', true),
-        ])
-          PaperChoice(
-            label: label,
-            selected: _filter.enLigne == value,
-            onTap: () => _change(_filter.avec(enLigne: () => value)),
-          ),
-      ],
-    );
     const label = TextStyle(
       color: TripsColors.ink,
       fontSize: 16,
@@ -416,27 +429,13 @@ class _RechercherState extends State<Rechercher> {
       color: TripsColors.paper,
       seed: 12,
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
-      child: DeuxColonnes(
-        flexGauche: 1,
-        flexDroite: 1,
-        sous: 720,
-        gap: 26,
-        gauche: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('Prix par place', style: label),
-            const SizedBox(height: 12),
-            prices,
-          ],
-        ),
-        droite: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Paiement', style: label),
-            const SizedBox(height: 12),
-            payment,
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Prix par place', style: label),
+          const SizedBox(height: 12),
+          prices,
+        ],
       ),
     );
   }
@@ -488,11 +487,24 @@ class _RechercherState extends State<Rechercher> {
       return EtatVide(
         titre: 'Aucun trajet en ligne',
         texte:
-            'Personne n’a encore publié de départ. Si vous prenez la route, '
-            'proposez le vôtre.',
-        action: PaperButton(
-          label: 'Proposer un trajet',
-          onPressed: () => allerA(context, annonceRoute),
+            'Personne n’a encore publié de départ. Dites où vous voulez aller : '
+            'les conducteurs verront votre demande.',
+        action: Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          alignment: WrapAlignment.center,
+          children: [
+            PaperButton(
+              label: 'Enregistrer un trajet souhaité',
+              icon: Icons.bookmark_add_outlined,
+              onPressed: _wish,
+            ),
+            PaperButton(
+              label: 'Proposer un trajet',
+              tone: PaperTone.paper,
+              onPressed: () => allerA(context, annonceRoute),
+            ),
+          ],
         ),
       );
     }
@@ -518,10 +530,22 @@ class _RechercherState extends State<Rechercher> {
               'Personne ne part $wanted pour le moment.',
             if (nearest.isNotEmpty) 'Voici ce qui s’en approche le plus.',
           ].join(' '),
-          action: PaperButton(
-            label: 'Tout effacer',
-            tone: PaperTone.paper,
-            onPressed: _clear,
+          action: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.center,
+            children: [
+              PaperButton(
+                label: 'Enregistrer ce trajet souhaité',
+                icon: Icons.bookmark_add_outlined,
+                onPressed: _wish,
+              ),
+              PaperButton(
+                label: 'Tout effacer',
+                tone: PaperTone.paper,
+                onPressed: _clear,
+              ),
+            ],
           ),
         ),
         for (final group in nearest) ...[

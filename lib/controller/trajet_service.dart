@@ -263,6 +263,81 @@ class TrajetService {
     });
   }
 
+  /// Annule une seule place d'un groupe (admin uniquement) : elle redevient
+  /// libre et le total baisse. [rang] est la personne retirée, dans l'ordre de
+  /// la réservation ; [placesLues], le nombre de places affiché à l'équipe : si
+  /// la réservation a changé entre-temps, rien n'est annulé.
+  Future<void> annulerPlace({
+    required String reservationId,
+    required String adminId,
+    required int rang,
+    required int placesLues,
+    required String motif,
+  }) async {
+    final reference = _reservations.doc(reservationId);
+    await _firestore.runTransaction((transaction) async {
+      await _checkAdmin(transaction, adminId);
+      final data = (await transaction.get(reference)).data();
+      if (data == null) throw StateError('Cette réservation n’existe plus.');
+      final resa = Resa(reservationId, data);
+      if (!resa.active) {
+        throw StateError('Cette réservation n’est plus active.');
+      }
+      if (resa.places != placesLues) {
+        throw StateError(
+          'Cette réservation vient de changer. Vérifiez-la, puis recommencez.',
+        );
+      }
+      if (resa.places < 2) {
+        throw StateError(
+          'Il ne reste qu’une place : annulez la réservation entière.',
+        );
+      }
+      final group = resa.voyageurs;
+      if (rang < 0 || rang >= resa.places) {
+        throw StateError('Choisissez la personne à retirer.');
+      }
+      final tripReference = resa.trajetId.isEmpty
+          ? null
+          : _trips.doc(resa.trajetId);
+      final trip = tripReference == null
+          ? null
+          : (await transaction.get(tripReference)).data();
+      if (trip != null) {
+        final booked = _asInt(trip['nombre_reservations']);
+        transaction.update(tripReference!, {
+          'voiture.nb_places': _asInt(_asMap(trip['voiture'])['nb_places']) + 1,
+          'nombre_reservations': booked > 0 ? booked - 1 : 0,
+        });
+      }
+      final left = resa.places - 1;
+      final named = rang < group.length;
+      final who = named
+          ? '${group[rang].nom(rang)} '
+                '(${group[rang].categorie.label.toLowerCase()})'
+          : 'Une place';
+      transaction.update(reference, {
+        'nombre_places': left,
+        'prix_total': (resa.total * left / resa.places).round(),
+        if (named)
+          'voyageurs': [
+            for (final (i, item) in group.indexed)
+              if (i != rang) item.valeur,
+          ],
+        if (resa.aBord && resa.nombreABord > left) 'nombre_a_bord': left,
+        'date_modification': FieldValue.serverTimestamp(),
+        'adminHistory': FieldValue.arrayUnion([
+          {
+            'action': 'cancel_seat',
+            'date': Timestamp.now(),
+            'adminUid': adminId,
+            'commentaire': '$who. $motif',
+          },
+        ]),
+      });
+    });
+  }
+
   Map<String, dynamic> _cancelled(String motif, Map<String, dynamic> entry) => {
     'statut_reservation': 'annulée',
     'annule_par': 'administrateur',

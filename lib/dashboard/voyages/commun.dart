@@ -586,7 +586,6 @@ class DetailVoyage extends StatelessWidget {
         ),
         if (trip.immatriculation.isNotEmpty)
           (Icons.pin_outlined, 'Immatriculation', trip.immatriculation),
-        (Icons.payments_outlined, 'Paiement', trip.paiement),
       ],
     ];
     return CorpsFeuille(

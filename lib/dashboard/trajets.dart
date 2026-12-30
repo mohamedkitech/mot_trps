@@ -16,8 +16,10 @@ import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/avis.dart';
 import 'package:trips/widgets/billets.dart';
 import 'package:trips/widgets/ecrire.dart';
+import 'package:trips/widgets/embarquement.dart';
 import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/partage_whatsapp.dart';
 
 /// Les voyages du conducteur : ses feuilles de route, le départ, l'arrivée, et
 /// les avis échangés avec ses passagers.
@@ -237,6 +239,12 @@ class _TrajetsState extends State<Trajets> {
         _ => null,
       },
       actions: [
+        if (trip.actif && aEmbarquer(trip).isNotEmpty)
+          PaperButton(
+            label: 'Faire monter les passagers',
+            icon: Icons.pin_outlined,
+            onPressed: () => unawaited(embarquerPassagers(context, trip)),
+          ),
         if (startable)
           Tooltip(
             message: early
@@ -288,6 +296,8 @@ class _TrajetsState extends State<Trajets> {
             tone: PaperTone.paper,
             onPressed: () => unawaited(ecrireAuxPassagers(context, trip)),
           ),
+        if (trip.enLigne && trip.placesLibres > 0)
+          BoutonWhatsApp(message: () => messageTrajet(trip)),
         PaperButton(
           label: 'Détails',
           tone: PaperTone.paper,
@@ -390,6 +400,26 @@ class _TrajetsState extends State<Trajets> {
         erreur: true,
       );
       return;
+    }
+    // Des passagers n'ont pas donné leur code : on le dit, sans bloquer.
+    final waiting = aEmbarquer(trip);
+    if (waiting.isNotEmpty) {
+      final names = [
+        for (final resa in waiting)
+          EspaceMembre.instance
+              .membre(resa.passagerId)
+              .nomOu(resa.passagerEmail.split('@').first),
+      ].join(', ');
+      final sure = await confirmer(
+        context,
+        titre: 'Partir maintenant ?',
+        texte:
+            '$names : ${waiting.length > 1 ? 'pas encore notés' : 'pas encore noté'} '
+            'à bord. Demandez d’abord le code d’embarquement, ou partez si '
+            'personne ne vient.',
+        action: 'Partir quand même',
+      );
+      if (!sure || !mounted) return;
     }
     final done = await _save(
       trip,
@@ -528,8 +558,11 @@ class _TrajetsState extends State<Trajets> {
                 role: 'Passager',
                 secours: resa.passagerEmail,
                 detail: [
-                  pluriel(resa.places, 'place'),
+                  resa.voyageurs.isEmpty
+                      ? pluriel(resa.places, 'place')
+                      : resumeVoyageurs(resa.voyageurs),
                   if (resa.total > 0) montant(resa.total),
+                  if (resa.aBord) resa.labelABord.toLowerCase(),
                 ].join(', '),
                 action: IconButton(
                   tooltip: 'Écrire à ce passager',

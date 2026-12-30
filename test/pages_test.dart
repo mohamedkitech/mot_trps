@@ -11,6 +11,7 @@ import 'package:trips/controller/base.dart';
 import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/plafonds.dart';
 import 'package:trips/controller/session.dart';
+import 'package:trips/controller/souhait_service.dart';
 import 'package:trips/dashboard/annonce/brouillon.dart';
 import 'package:trips/dashboard/annonce/etapes.dart';
 import 'package:trips/dashboard/app_drawer.dart';
@@ -111,6 +112,63 @@ Future<void> _remplir() async {
       'ville_depart': from,
       'ville_arrivee': to,
     });
+  }
+  await _garnir(db, [for (final place in depart.lieux.take(6)) place.nom]);
+}
+
+/// Des groupes prêts à embarquer, un groupe déjà monté, et des trajets
+/// souhaités : les cas les plus chargés de chaque page.
+Future<void> _garnir(FakeFirebaseFirestore db, List<String> villes) async {
+  final leave = DateTime.now().add(const Duration(hours: 1));
+  final from = {
+    'nom_ville_dep': 'Yamoussoukro',
+    'lieu_depart': 'Gare routière',
+    'heure_depart': '08:30',
+    'depart_at': Timestamp.fromDate(leave),
+  };
+  final to = {'nom_ville_arr': 'San-Pédro', 'lieu_arrivee': 'Grand marché'};
+  const group = [
+    {'prenom': 'Marie-Emmanuelle', 'categorie': 'enceinte'},
+    {'prenom': 'Fatou', 'categorie': 'enfant'},
+    {'prenom': 'Jean-Baptiste', 'categorie': 'mineur'},
+  ];
+  for (final (trip, driver, passenger, aboard) in [
+    ('g1', 'awa', 'yao', false),
+    ('g2', 'awa', 'admin', true),
+    ('g3', 'yao', 'awa', false),
+    ('g4', 'yao', 'awa', true),
+  ]) {
+    await db.doc('annonces/$trip').set({
+      'id_conducteur': driver,
+      'ville_depart': from,
+      'ville_arrivee': to,
+      'voiture': {'nom_voiture': 'Toyota', 'nb_places': 2, 'prix': 5000},
+      'nombre_reservations': 3,
+      'date_creation': Timestamp.now(),
+      'statut_annonce': {'activer': true, 'annuler': false},
+    });
+    await db.doc('reservations/r$trip').set({
+      'id_annonce': trip,
+      'id_conducteur': driver,
+      'id_passager': passenger,
+      'nombre_places': 3,
+      'prix_total': 15000,
+      'statut_reservation': 'confirmée',
+      'date_reservation': Timestamp.now(),
+      'ville_depart': from,
+      'ville_arrivee': to,
+      'voyageurs': group,
+      if (aboard) ...{'embarque_le': Timestamp.now(), 'nombre_a_bord': 2},
+    });
+  }
+  for (final (i, uid) in ['awa', 'yao'].indexed) {
+    await SouhaitService().enregistrer(
+      uid: uid,
+      depart: villes[i],
+      arrivee: villes[i + 1],
+      jour: DateTime.now().add(const Duration(days: 3)),
+      places: 2,
+    );
   }
 }
 

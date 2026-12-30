@@ -14,6 +14,7 @@ import 'package:trips/papier/matiere.dart';
 import 'package:trips/papier/pieces.dart';
 import 'package:trips/theme/trips_theme.dart';
 import 'package:trips/widgets/navigation.dart';
+import 'package:trips/widgets/partage_whatsapp.dart';
 import 'package:trips/widgets/trips_motion.dart';
 
 /// Le trajet vient de partir : les ciseaux détachent le billet de la machine,
@@ -72,6 +73,8 @@ class TrajetPublie extends StatelessWidget {
               large: true,
               onPressed: () => allerA(context, trajetsRoute),
             ),
+            const SizedBox(height: 14),
+            BoutonWhatsApp(message: () => messageTrajet(trajet)),
             const SizedBox(height: 28),
             CutLink(
               label:

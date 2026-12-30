@@ -23,6 +23,7 @@ import 'package:trips/widgets/membre.dart';
 import 'package:trips/widgets/navigation.dart';
 import 'package:trips/widgets/notifications_messages.dart';
 import 'package:trips/widgets/reserver.dart';
+import 'package:trips/widgets/souhaits.dart';
 import 'package:trips/widgets/trips_motion.dart';
 
 /// L'accueil de la personne connectée : son prochain départ, ce qu'elle a à
@@ -40,7 +41,8 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     EspaceMembre.instance
       ..ouvrirOffres()
-      ..ouvrirVilles();
+      ..ouvrirVilles()
+      ..ouvrirSouhaites();
   }
 
   void _go(String route) => allerA(context, route);
@@ -103,6 +105,7 @@ class _HomePageState extends State<HomePage> {
           children: [
             if (next != null) RevealOnScroll(child: _CarteDepart(next)),
             RevealOnScroll(child: _Recherche(espace: espace)),
+            if (espace.souhaits.isNotEmpty) const MesSouhaits(),
             _Chiffres(espace: espace, onGo: _go),
             if (toRate.isNotEmpty)
               Column(
@@ -139,6 +142,8 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             _Offres(offers: offers, espace: espace, onGo: _go),
+            if (espace.souhaites.isNotEmpty)
+              const TrajetsDemandes(max: 4, passager: true),
           ],
         );
       },

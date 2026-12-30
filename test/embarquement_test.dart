@@ -482,6 +482,25 @@ void main() {
       await fermer(tester);
     });
 
+    testWidgets('sans aucun trajet, chaque bouton dit à qui il s’adresse, '
+        '$width px', (tester) async {
+      await remplir();
+      await db.doc('annonces/t1').delete();
+      connecter('awa');
+      await ouvrir(tester, rechercherRoute, size);
+      for (final (button, who) in [
+        ('Enregistrer un trajet souhaité', 'Vous êtes passager'),
+        ('Proposer un trajet', 'Vous êtes conducteur'),
+      ]) {
+        final top = tester.getCenter(find.text(button));
+        final under = tester.getCenter(find.text(who));
+        expect(under.dy, greaterThan(top.dy));
+        expect((under.dx - top.dx).abs(), lessThan(30));
+      }
+      expect(tester.takeException(), isNull);
+      await fermer(tester);
+    });
+
     testWidgets('souhaiter un trajet, puis le proposer, $width px', (
       tester,
     ) async {

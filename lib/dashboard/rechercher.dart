@@ -482,6 +482,23 @@ class _RechercherState extends State<Rechercher> {
     );
   }
 
+  /// Un bouton, et sous lui la personne à qui il s'adresse.
+  Widget _forWhom(String who, Widget button) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      button,
+      const SizedBox(height: 8),
+      Text(
+        who,
+        style: const TextStyle(
+          color: TripsColors.inkSoft,
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
+
   Widget _nothing(List<Trajet> offers) {
     if (offers.isEmpty) {
       return EtatVide(
@@ -490,19 +507,26 @@ class _RechercherState extends State<Rechercher> {
             'Personne n’a encore publié de départ. Dites où vous voulez aller : '
             'les conducteurs verront votre demande.',
         action: Wrap(
-          spacing: 12,
-          runSpacing: 12,
+          spacing: 18,
+          runSpacing: 20,
           alignment: WrapAlignment.center,
           children: [
-            PaperButton(
-              label: 'Enregistrer un trajet souhaité',
-              icon: Icons.bookmark_add_outlined,
-              onPressed: _wish,
+            _forWhom(
+              'Vous êtes passager',
+              PaperButton(
+                label: 'Enregistrer un trajet souhaité',
+                icon: Icons.bookmark_add_outlined,
+                onPressed: _wish,
+              ),
             ),
-            PaperButton(
-              label: 'Proposer un trajet',
-              tone: PaperTone.paper,
-              onPressed: () => allerA(context, annonceRoute),
+            _forWhom(
+              'Vous êtes conducteur',
+              PaperButton(
+                label: 'Proposer un trajet',
+                icon: Icons.directions_car_outlined,
+                tone: PaperTone.paper,
+                onPressed: () => allerA(context, annonceRoute),
+              ),
             ),
           ],
         ),

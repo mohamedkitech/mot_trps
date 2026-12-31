@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:trips/controller/espace_membre.dart';
 import 'package:trips/controller/formats.dart';
@@ -836,29 +837,45 @@ class EtapeBord extends StatelessWidget {
         detail: 'sac au dos ou sac a main',
         icon: Icons.shopping_bag_outlined,
         value: b.sacVoyage,
-        onChanged: (value) => b.changer(() {
-          b.sacVoyage = value;
-          if (value) b.aucunBagage = false;
-        }),
+        onChanged: (value) => b.changer(() => b.sacVoyage = value),
       ),
-      PaperToggle(
-        label: 'Plusieurs bagages',
-        detail: 'grande valise',
+      PaperNombre(
+        label: 'Nombre de bagages',
         icon: Icons.luggage_outlined,
-        value: b.plusieursBagages,
-        onChanged: (value) => b.changer(() {
-          b.plusieursBagages = value;
-          if (value) b.aucunBagage = false;
-        }),
+        value: b.bagages,
+        max: Brouillon.maxBagages,
+        onChanged: (value) => b.changer(() => b.bagages = value),
       ),
+      if (b.bagages > 0)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 10),
+          child: TextField(
+            controller: b.precisionBagage,
+            inputFormatters: [
+              LengthLimitingTextInputFormatter(40),
+              // Assez pour un poids, pas pour un numéro de téléphone : les
+              // visiteurs lisent ce texte sans compte.
+              TextInputFormatter.withFunction(
+                (before, after) =>
+                    RegExp(r'\d').allMatches(after.text).length > 4
+                    ? before
+                    : after,
+              ),
+            ],
+            decoration: const InputDecoration(
+              labelText: 'Précisez le bagage (facultatif)',
+              hintText: 'valise, carton, 23 kg maximum',
+            ),
+          ),
+        ),
       PaperToggle(
         label: 'Aucun bagage',
         detail: 'Le coffre est déjà plein',
         icon: Icons.no_luggage_outlined,
         value: b.aucunBagage,
         onChanged: (value) => b.changer(() {
-          b.aucunBagage = value;
-          if (value) b.sacVoyage = b.plusieursBagages = false;
+          b.bagages = value ? 0 : 1;
+          if (value) b.sacVoyage = false;
         }),
       ),
       const SizedBox(height: 18),

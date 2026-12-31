@@ -10,7 +10,7 @@ import 'package:trips/papier/champs.dart';
 /// l'imprime.
 class Brouillon extends ChangeNotifier {
   Brouillon() {
-    for (final field in [nom, plaque, prix]) {
+    for (final field in [nom, plaque, prix, precisionBagage]) {
       field.addListener(notifyListeners);
     }
   }
@@ -37,9 +37,17 @@ class Brouillon extends ChangeNotifier {
   int capacite = 7;
   int places = 1;
 
-  bool aucunBagage = false;
   bool sacVoyage = false;
-  bool plusieursBagages = false;
+
+  /// Les bagages acceptés, sans compter le sac de voyage.
+  int bagages = 1;
+  static const maxBagages = 20;
+
+  /// Quels bagages : « valise, carton ». Facultatif.
+  final precisionBagage = TextEditingController();
+
+  /// Ni bagage, ni sac.
+  bool get aucunBagage => bagages == 0 && !sacVoyage;
   bool fumeur = false;
   String retard = '10 min';
 
@@ -62,9 +70,9 @@ class Brouillon extends ChangeNotifier {
     ..couleur = couleur
     ..capacite = capacite
     ..places = places
-    ..aucunBagage = aucunBagage
     ..sacVoyage = sacVoyage
-    ..plusieursBagages = plusieursBagages
+    ..bagages = bagages
+    ..precisionBagage.text = precisionBagage.text
     ..fumeur = fumeur
     ..retard = retard
     ..dateProposee = dateProposee;
@@ -79,6 +87,7 @@ class Brouillon extends ChangeNotifier {
     nom.dispose();
     plaque.dispose();
     prix.dispose();
+    precisionBagage.dispose();
     super.dispose();
   }
 
@@ -243,7 +252,11 @@ class Brouillon extends ChangeNotifier {
   Map<String, dynamic> get _references => {
     'aucun_bagage': aucunBagage,
     'sac_voyage': sacVoyage,
-    'plus_bagage': plusieursBagages,
+    'plus_bagage': {
+      'nombre': bagages,
+      if (bagages > 0 && precisionBagage.text.trim().isNotEmpty)
+        'precision': precisionBagage.text.trim(),
+    },
     'espace_fumeur': fumeur,
     'retard': retard,
   };
@@ -344,7 +357,9 @@ class Brouillon extends ChangeNotifier {
     couleur = '';
     capacite = 7;
     places = 1;
-    aucunBagage = sacVoyage = plusieursBagages = fumeur = false;
+    sacVoyage = fumeur = false;
+    bagages = 1;
+    precisionBagage.clear();
     retard = '10 min';
   });
 
@@ -382,9 +397,17 @@ class Brouillon extends ChangeNotifier {
       places = trip.placesTotal.clamp(1, capacite);
       if (trip.prix > 0) prix.text = '${trip.prix}';
       final references = carteDe(trip.data['references']);
-      aucunBagage = references['aucun_bagage'] == true;
       sacVoyage = references['sac_voyage'] == true;
-      plusieursBagages = references['plus_bagage'] == true;
+      final luggage = references['plus_bagage'];
+      // Les annonces d'avant disent « plusieurs » sans donner de nombre.
+      bagages = luggage is Map
+          ? trip.nombreBagages.clamp(0, maxBagages)
+          : luggage == true
+          ? 2
+          : references['aucun_bagage'] == true || sacVoyage
+          ? 0
+          : 1;
+      precisionBagage.text = trip.precisionBagage;
       fumeur = references['espace_fumeur'] == true;
       retard = texteDe(references['retard']).startsWith('20')
           ? '20 min'

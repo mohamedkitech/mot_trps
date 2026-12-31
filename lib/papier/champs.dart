@@ -355,6 +355,149 @@ class PaperHeure extends StatelessWidget {
   );
 }
 
+/// Une ligne et son nombre : on l'écrit, ou on touche moins et plus.
+class PaperNombre extends StatefulWidget {
+  const PaperNombre({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.icon,
+    this.min = 0,
+    this.max = 20,
+  });
+
+  final String label;
+  final IconData? icon;
+  final int value;
+  final int min;
+  final int max;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<PaperNombre> createState() => _PaperNombreState();
+}
+
+class _PaperNombreState extends State<PaperNombre> {
+  late final _text = TextEditingController(text: '${widget.value}');
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocus);
+  }
+
+  @override
+  void didUpdateWidget(PaperNombre old) {
+    super.didUpdateWidget(old);
+    // Le nombre a changé ailleurs : « Aucun bagage », ou moins et plus.
+    final shown = int.tryParse(_text.text);
+    if (shown != widget.value && !(shown == null && _focus.hasFocus)) {
+      _write(widget.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _write(int value) => _text.value = TextEditingValue(
+    text: '$value',
+    selection: TextSelection.collapsed(offset: '$value'.length),
+  );
+
+  /// Touché : tout est sélectionné, on écrit par-dessus. Quitté vide : le
+  /// dernier nombre revient.
+  void _onFocus() {
+    if (_focus.hasFocus) {
+      _text.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _text.text.length,
+      );
+    } else {
+      _write(widget.value);
+    }
+  }
+
+  void _typed(String text) {
+    final typed = int.tryParse(text);
+    if (typed == null) return;
+    final value = typed.clamp(widget.min, widget.max);
+    if (value != typed) _write(value);
+    if (value != widget.value) widget.onChanged(value);
+  }
+
+  void _step(int by) {
+    final value = (widget.value + by).clamp(widget.min, widget.max);
+    _write(value);
+    widget.onChanged(value);
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+    child: Row(
+      children: [
+        if (widget.icon != null) ...[
+          Icon(widget.icon, size: 22, color: TripsColors.ink),
+          const SizedBox(width: 14),
+        ],
+        Expanded(
+          child: ExcludeSemantics(
+            child: Text(
+              widget.label,
+              style: const TextStyle(
+                color: TripsColors.ink,
+                fontSize: 16,
+                height: 1.3,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        PaperIconButton(
+          icon: Icons.remove_rounded,
+          tooltip: 'Moins',
+          onPressed: widget.value > widget.min ? () => _step(-1) : null,
+        ),
+        SizedBox(
+          width: 60,
+          child: Semantics(
+            label: widget.label,
+            child: TextField(
+              controller: _text,
+              focusNode: _focus,
+              onChanged: _typed,
+              textAlign: TextAlign.center,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(2),
+              ],
+              style: TripsType.display(26, height: 1.1),
+              decoration: const InputDecoration(
+                isDense: true,
+                contentPadding: EdgeInsets.symmetric(vertical: 10),
+              ),
+            ),
+          ),
+        ),
+        PaperIconButton(
+          icon: Icons.add_rounded,
+          tooltip: 'Plus',
+          onPressed: widget.value < widget.max ? () => _step(1) : null,
+        ),
+      ],
+    ),
+  );
+}
+
 /// Oui ou non : une languette de papier qui glisse dans sa fente.
 class PaperToggle extends StatelessWidget {
   const PaperToggle({

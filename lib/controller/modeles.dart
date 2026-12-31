@@ -169,13 +169,28 @@ class Trajet with _Itineraire {
     return active && !heurePassee;
   }
 
+  /// Les bagages acceptés : leur nombre et ce que le conducteur en précise.
+  /// Les deux sont rangés dans `plus_bagage`, que la vitrine recopie déjà pour
+  /// les visiteurs.
+  Map<String, dynamic> get _bagages =>
+      carteDe(carteDe(data['references'])['plus_bagage']);
+  int get nombreBagages => entierDe(_bagages['nombre']);
+  String get precisionBagage => texteDe(_bagages['precision']);
+
   List<String> get preferences {
     final references = carteDe(data['references']);
     final retard = texteDe(references['retard']);
     return [
       if (references['aucun_bagage'] == true) 'Sans bagage',
       if (references['sac_voyage'] == true) 'Un sac de voyage',
-      if (references['plus_bagage'] == true) 'Plusieurs bagages',
+      // « oui », sans nombre, sur les annonces d'avant.
+      if (references['plus_bagage'] == true)
+        'Plusieurs bagages'
+      else if (nombreBagages > 0)
+        [
+          pluriel(nombreBagages, 'bagage'),
+          if (precisionBagage.isNotEmpty) precisionBagage,
+        ].join(' : '),
       if (references['espace_fumeur'] == true) 'Fumeur accepté',
       if (retard.isNotEmpty && retard != '0')
         'Attend ${int.tryParse(retard) == null ? retard : '$retard min'}',
